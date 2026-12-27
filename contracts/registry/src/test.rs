@@ -430,8 +430,11 @@ fn only_the_registered_rules_can_be_revealed() {
     assert_eq!(w.registry.rules(&id), None);
     let long = Bytes::from_slice(&w.env, &[b'x'; 4_097]);
     assert_eq!(w.registry.try_reveal(&id, &salt, &long).unwrap_err().unwrap(), Error::RulesTooLong);
+    let published = Criteria { min_trades: 0, revealed_only: true, ..EASY };
+    assert!(!w.registry.meets(&id, &published));
     w.registry.reveal(&id, &salt, &rules);
     assert!(w.registry.record(&id).revealed);
+    assert!(w.registry.meets(&id, &published));
     assert_eq!(w.registry.rules(&id).unwrap().text, rules);
     assert_eq!(w.registry.try_reveal(&id, &salt, &rules).unwrap_err().unwrap(), Error::AlreadyRevealed);
 }
@@ -444,6 +447,7 @@ const EASY: Criteria = Criteria {
     max_unverified: 0,
     min_t_x100: 0,
     completed_only: false,
+    revealed_only: false,
 };
 
 #[test]

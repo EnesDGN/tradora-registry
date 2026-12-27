@@ -18,6 +18,7 @@ pub struct Criteria {
     pub max_unverified: u32,
     pub min_t_x100: u32,
     pub completed_only: bool,
+    pub revealed_only: bool,
 }
 
 /// The one registry function this contract needs.
@@ -95,6 +96,7 @@ mod test {
             max_unverified: 0,
             min_t_x100: 200,
             completed_only: false,
+            revealed_only: true,
         };
         let gate = GateClient::new(&env, &env.register(Gate, (registry, criteria)));
         gate.list(&1);

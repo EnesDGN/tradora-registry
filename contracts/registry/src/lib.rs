@@ -358,12 +358,17 @@ impl Registry {
 
     /// Lets another contract ask for a minimum of evidence before it relies on a strategy.
     /// Says something about the past only, never about future results.
+    /// It does not check whether the signals followed the rules. No contract can do that for arbitrary rules: ask for
+    /// `revealed_only` and replay them.
     /// A test that was given up never passes. A live trade with unchecked prices does not pass either, because a loss
     /// may be waiting in them: call `advance` first. The open result of a checked live trade is not counted.
     pub fn meets(env: Env, id: u32, criteria: Criteria) -> Result<bool, Error> {
         let record = storage::record(&env, id)?;
         let wanted = if criteria.completed_only { Status::Completed } else { record.status };
         if record.status == Status::StoppedEarly || record.status != wanted {
+            return Ok(false);
+        }
+        if criteria.revealed_only && !record.revealed {
             return Ok(false);
         }
         if let Some(position) = storage::position(&env, id) {

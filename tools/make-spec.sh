@@ -2,7 +2,7 @@
 # Rebuilds the contract and refreshes lib/spec.ts, the interface the TypeScript code uses.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-stellar contract build --package tradora-registry --optimize >/dev/null
+stellar contract build --package tradora-registry --optimize >/dev/null 2>&1
 target="${CARGO_TARGET_DIR:-target}"
 tmp="$(mktemp -d)"
 stellar contract bindings typescript --wasm "$target/wasm32v1-none/release/tradora_registry.wasm" --output-dir "$tmp/out" >/dev/null 2>&1
@@ -12,4 +12,4 @@ stellar contract bindings typescript --wasm "$target/wasm32v1-none/release/trado
   grep -oE '"AAAA[A-Za-z0-9+/=]+"' "$tmp/out/src/index.ts" | sort -u | sed 's/^/  /; s/$/,/'
   echo "];"
 } > lib/spec.ts
-sha256sum "$target/wasm32v1-none/release/tradora_registry.wasm" | cut -d' ' -f1
+sha256sum < "$target/wasm32v1-none/release/tradora_registry.wasm" | cut -d' ' -f1

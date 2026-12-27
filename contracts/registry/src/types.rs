@@ -177,6 +177,8 @@ pub struct Criteria {
     pub min_t_x100: u32,
     /// Only accept tests that ran until their registered end date.
     pub completed_only: bool,
+    /// Only accept tests whose rules are published, so that anyone can compare the signals with them.
+    pub revealed_only: bool,
 }
 
 #[contracterror]
