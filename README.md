@@ -28,6 +28,10 @@ and the entry stays even when the result is bad. This project does that for trad
    on anyone can replay the rules on public candles and see which signals were skipped or made up. Public candles do not
    last: about 17 days back for 5-minute candles, 208 days for 1-hour ones. Older signals are shown as unchecked.
 
+The sealed rules may carry a summary of the backtest that led to them. Whoever reads the record then sees two columns: what
+the trader said the rules had done before, and what they have done since. The first column is only a claim, but it cannot
+be improved once the live results come in.
+
 Results are kept in **R**: the profit or loss divided by the amount risked on the trade. Costs are always included and
 every rounding goes against the trader.
 
@@ -78,13 +82,33 @@ cheat we know of: hiding a stop, staying silent, padding a record with flat trad
 | Tool | What it does | Key |
 |---|---|---|
 | `node tools/register.ts strategies/btc-1h-rsi-dip.json rules` | Registers a strategy and keeps its rules file | `OWNER_SECRET` |
-| `node tools/runner.ts rules --watch` | Runs the rules on every new candle and sends the signals | `OPERATOR_SECRET` |
+| `node tools/runner.ts rules --watch` | Runs the rules on every new candle and sends the signals. Takes more than one folder | `OPERATOR_SECRET` |
 | `node tools/keeper.ts --watch` | Checks waiting prices for every running record, whoever owns it | `KEEPER_SECRET` |
 | `node tools/audit.ts [record]` | Checks the ledger from the outside | none |
+| `node tools/service.ts rules` | Lets a product register and follow records for users who have no wallet, see below | `OWNER_SEED` |
 | `node tools/renew.ts` | Pays the storage rent of the contract code, needed every few months | `KEEPER_SECRET` |
 
 To automate a record made in the web app, rename its rules file to `<record number>.json`, put it in the rules folder and
 give the runner the secret from the downloaded wallet file.
+
+### For a product with its own users
+
+`tools/service.ts` is a small HTTP service for the machine a product runs on. The product decides which user may do what;
+the service holds the keys, pays the fees and talks to Stellar. Every member gets an address of their own, worked out from
+`OWNER_SEED` and the member's identifier, so their abandoned tests stay next to the others. Nothing on the ledger leads
+from the address back to the person.
+
+| Request | |
+|---|---|
+| `GET /members/{id}/records` | All records of a member, with the sealed backtest and the live result |
+| `POST /members/{id}/records` | Seals a strategy: `{strategy, days, maxHold, costBps, publish, ref}` |
+| `GET /members/{id}/records/{n}` | One record with its open trade and its closed ones |
+| `POST /members/{id}/records/{n}/publish` | Publishes the rules, for good |
+| `POST /members/{id}/records/{n}/stop` | Gives the test up. It stays public as stopped early |
+| `DELETE /members/{id}` | Deletes the rules files kept here. The ledger keeps its records |
+
+It needs `SERVICE_TOKEN`, `OWNER_SEED` and `OPERATOR_ADDRESS`, listens on `127.0.0.1` only and works on the test network
+only, because it takes its fees from the test network's faucet. Whoever holds the seed can act for every member.
 
 Keys are read from the environment, are for the test network and are never printed. The key that signs signals can be
 different from the key that owns the record, so the owner key never has to sit on a server.
@@ -98,7 +122,7 @@ checking 80 prices about 0.003 XLM. Most of it is storage rent for 150 days.
 contracts/registry       the registry
 contracts/example-gate   a small contract that relies on it
 lib                      TypeScript client, rule evaluator, replay and checks
-tools                    register, runner, keeper, audit, renew
+tools                    register, service, runner, keeper, audit, renew
 app                      the web app (English and Turkish)
 strategies               example strategies
 docs/trust.md            what the contract enforces, and what it does not

@@ -1,7 +1,7 @@
 /**
  * Sends the signals of registered strategies. It plays the part of the operator: on every finished candle it runs the
  * rules and opens or closes trades in the registry. Stops, targets and prices are the contract's job, not its own.
- *   OPERATOR_SECRET=S... node tools/runner.ts <folder with rules files named <record id>.json> [--watch]
+ *   OPERATOR_SECRET=S... node tools/runner.ts <folder with rules files named <record id>.json> [more folders] [--watch]
  */
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -12,8 +12,8 @@ import { parseRulesFile, readStrategy, rulesHash } from '../lib/rulesfile.ts'
 import { conditionSeries, entryAt, history } from '../lib/rules.ts'
 import { reason, registryFromEnv, rounds, stamp, watchdog } from './env.ts'
 
-const [folder] = process.argv.slice(2).filter((a) => !a.startsWith('--'))
-if (!folder) throw new Error('Give the folder that holds the rules files')
+const folders = process.argv.slice(2).filter((a) => !a.startsWith('--'))
+if (!folders.length) throw new Error('Give the folder that holds the rules files')
 const registry = registryFromEnv('OPERATOR_SECRET')
 const watch = process.argv.includes('--watch')
 /** Close of the newest candle each record was judged on. */
@@ -59,8 +59,9 @@ async function step(id: number, path: string) {
 
 const progress = watchdog(20)
 do {
-  const ids = readdirSync(folder).flatMap((name) => /^(\d+)\.json$/.exec(name)?.[1] ?? []).map(Number)
-  await rounds(ids, (id) => step(id, join(folder, `${id}.json`)), (id, error) => console.error(stamp(), `record ${id}: ${reason(error)}`))
+  const files = folders.flatMap((folder) =>
+    readdirSync(folder).flatMap((name) => (/^\d+\.json$/.test(name) ? { id: parseInt(name), path: join(folder, name) } : [])))
+  await rounds(files, ({ id, path }) => step(id, path), ({ id }, error) => console.error(stamp(), `record ${id}: ${reason(error)}`))
   progress()
   // Wakes up shortly after every five-minute mark: that is when candles and oracle prices change.
   if (watch) await new Promise((next) => setTimeout(next, 300_000 - (Date.now() % 300_000) + 20_000))

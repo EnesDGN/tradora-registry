@@ -26,6 +26,10 @@
   such records away.
 - **Is the arithmetic right?** `npm run audit` recalculates every result from the stored prices.
 
+- **Was the backtest real?** The summary sealed next to the rules is the trader's own statement. The contract never sees
+  it as a number. What sealing gives is the date: the statement was made before the live results and cannot be adjusted to
+  them. Whoever has the rules can run the backtest again.
+
 ## Not solved
 
 - **Old candles.** The replay needs public candles, and the source keeps the newest 5000 of each timeframe: about 17 days
@@ -35,6 +39,8 @@
   weeks, so a record made by hand will often show gaps. The runner exists for that.
 - **Many addresses.** A trader can register the same idea from ten addresses and show the best one. The profile covers
   one address only. A link between an address and a verified Tradora account is the planned answer.
+- **Records a product makes for its users.** `tools/service.ts` holds the keys of the members. Whoever runs it can register,
+  publish and give up tests in their name, but cannot change a result, a rule or a date any more than a trader can.
 - **Many records from one address.** They are all on the profile. A reader has to look at how many there are: the best of
   twenty tests is not evidence.
 - **Five-minute prices.** A spike between two oracle prices is not seen. Tight stops look slightly better here than on an

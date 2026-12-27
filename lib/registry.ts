@@ -103,6 +103,9 @@ export class Registry {
     return { registered: p.registered, completed: p.completed, stoppedEarly: p.stopped_early }
   }
 
+  /** Numbers of the records an address owns, oldest first. */
+  recordsOf = (owner: string): Promise<number[]> => this.read('records_of', { owner })
+
   /** Newest oracle price of an asset, straight from the oracle the registry uses. */
   async oraclePrice(asset: string): Promise<{ price: number; at: number } | null> {
     const oracle: string = await this.read('oracle')

@@ -1,3 +1,4 @@
+import { claimProblems } from './claim.ts'
 import { TIMEFRAMES } from './market.ts'
 import { unknownFields, unsupported, type Strategy } from './rules.ts'
 
@@ -11,7 +12,7 @@ export interface RulesFile {
 }
 
 export function makeRulesFile(strategy: Strategy): RulesFile {
-  const problems = unsupported(strategy.rules)
+  const problems = [...unsupported(strategy.rules), ...(strategy.backtest === undefined ? [] : claimProblems(strategy.backtest))]
   if (problems.length) throw new Error(`Unsupported rules: ${problems.join('; ')}`)
   const salt = crypto.getRandomValues(new Uint8Array(32))
   return { format: 'tradora-rules/1', salt: toHex(salt), text: JSON.stringify(strategy) }
@@ -31,11 +32,12 @@ export async function rulesHash(file: Pick<RulesFile, 'salt' | 'text'>): Promise
 export function readStrategy(text: string): Strategy {
   const strategy = JSON.parse(text) as Strategy
   if (typeof strategy?.rules !== 'object' || strategy.rules === null) throw new Error('This is not a Tradora rules text')
-  const problems = unknownFields(strategy, ['market', 'timeframe', 'candles', 'description', 'rules'])
+  const problems = unknownFields(strategy, ['market', 'timeframe', 'candles', 'description', 'rules', 'backtest'])
   if (typeof strategy.market !== 'string' || !strategy.market) problems.push('market')
   if (typeof strategy.timeframe !== 'string' || !Object.hasOwn(TIMEFRAMES, strategy.timeframe)) problems.push('timeframe')
   if (strategy.candles !== 'hyperliquid') problems.push('candles')
   problems.push(...unsupported(strategy.rules))
+  if (strategy.backtest !== undefined) problems.push(...claimProblems(strategy.backtest))
   if (problems.length) throw new Error(`Unsupported rules: ${problems.join('; ')}`)
   return strategy
 }

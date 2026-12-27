@@ -3,6 +3,7 @@
  * Covers the common part of the format: RSI, EMA, SMA, candle prices and N-candle highs and lows. Anything else is
  * refused with a reason, never skipped: a rule that is silently ignored would make every check worthless.
  */
+import type { Claim } from './claim.ts'
 import type { Candle } from './market.ts'
 import type { Side, Terms } from './types.ts'
 
@@ -42,6 +43,8 @@ export interface Strategy {
   candles: 'hyperliquid'
   description: string
   rules: Rules
+  /** Optional: the backtest the owner had seen when sealing. */
+  backtest?: Claim
 }
 
 export type StopRange = Pick<Terms, 'minStopBps' | 'maxStopBps'>

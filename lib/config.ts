@@ -10,6 +10,7 @@ export interface Network {
 
 /** Public repository. The app hides the link when this is empty. */
 export const SOURCE_URL = 'https://github.com/EnesDGN/tradora-registry'
+export const SITE_URL = 'https://enesdgn.github.io/tradora-registry/'
 
 export const TESTNET: Network = {
   name: 'testnet',

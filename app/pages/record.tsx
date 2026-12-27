@@ -1,5 +1,6 @@
 import { Fragment, useState, type ReactNode } from 'react'
 import { checkArithmetic, replay, SEND_WITHIN, tradeResult, type ReplayLine } from '../../lib/check.ts'
+import { achieved, claimed, type Claim } from '../../lib/claim.ts'
 import { MAX_TICKS, TESTNET, TICK } from '../../lib/config.ts'
 import { fetchCandles, TIMEFRAMES } from '../../lib/market.ts'
 import { conditionSeries, entryAt, history, type Strategy } from '../../lib/rules.ts'
@@ -50,6 +51,7 @@ export function RecordPage({ id }: { id: number }) {
         <div><dt>{t.unverified}</dt><dd className="num">{score.unverified}</dd></div>
       </dl>
       <Meaning view={view.data} />
+      {checks.data?.claim && <Comparison record={record} claim={checks.data.claim} />}
 
       <div className="panel">
         <h2>{t.chartTitle}</h2>
@@ -102,6 +104,36 @@ function Meaning({ view }: { view: RecordView }) {
       {range && <>{t.range(inR(range.low, lang), inR(range.high, lang))} {range.low <= 0 && range.high >= 0 && `${t.rangeZero} `}</>}
       <span className="dim">{t.rExplain}</span>
     </p>
+  )
+}
+
+/** The sealed backtest next to what happened afterwards. */
+function Comparison({ record, claim }: { record: Record; claim: Claim }) {
+  const { t, lang } = useT()
+  const before = claimed(claim)
+  const after = achieved(record.score, record.registeredAt, record.finishedAt || Math.min(Date.now() / 1000, record.terms.endsAt))
+  const rows = [before, after].map((p) => [
+    `${p.days < 10 ? Math.round(p.days * 10) / 10 : Math.round(p.days)} ${t.daysUnit}`,
+    p.trades,
+    p.winRate === null ? '–' : percent(p.winRate * 100, lang, 0),
+    p.averageR === null ? '–' : <Amount r={p.averageR} />,
+    p.maxDrawdownR === null ? '–' : inR(-p.maxDrawdownR, lang),
+  ])
+  return (
+    <div className="panel">
+      <h2>{t.claimTitle}</h2>
+      <div className="scroll">
+        <table className="compare">
+          <thead><tr><th /><th className="right">{t.claimBefore}</th><th className="right">{t.claimAfter}</th></tr></thead>
+          <tbody>
+            {[t.period, t.closedTrades, t.winRate, t.average, t.maxDrawdown].map((name, i) => (
+              <tr key={name}><td>{name}</td>{rows.map((r, k) => <td key={k} className="right num">{r[i]}</td>)}</tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {claim.to > record.registeredAt ? <p className="neg">{t.claimFuture}</p> : <p className="dim small">{t.claimNote(percent(claim.cost_bps / 100, lang, 2))}</p>}
+    </div>
   )
 }
 
@@ -180,6 +212,7 @@ function Operator({ record, live, reload }: { record: Record; live: Position | n
 
 interface CheckResult {
   math: string[]
+  claim?: Claim
   hash?: boolean
   /** The published text cannot be run, so nobody can tell whether the signals followed it. */
   unreadable?: boolean
@@ -201,6 +234,7 @@ async function runChecks({ record, trades, live }: RecordView): Promise<CheckRes
   } catch {
     return { ...out, unreadable: true }
   }
+  out.claim = strategy.backtest
   if (strategy.market !== record.terms.asset) return { ...out, wrongMarket: strategy.market }
   try {
     const from = record.registeredAt - history(strategy.rules) * TIMEFRAMES[strategy.timeframe]
