@@ -5,7 +5,7 @@ use soroban_sdk::{
     testutils::{Address as _, EnvTestConfig, Ledger as _},
     Address, Bytes, BytesN, Env, Symbol,
 };
-use std::vec::Vec as StdVec;
+use std::{cell::Cell, vec::Vec as StdVec};
 
 use crate::oracle::{Asset, PriceData};
 use crate::{Criteria, Error, ExitReason, Phase, Registry, RegistryClient, Side, Status, Terms, ONE_R};
@@ -45,8 +45,13 @@ impl MockOracle {
     pub fn last_timestamp(env: Env) -> u64 {
         env.storage().instance().get(&MockKey::Last).unwrap_or(0)
     }
+    /// Like the real one: it promises a day, but forgets everything more than 255 ticks behind its newest tick.
     pub fn price(env: Env, asset: Asset, timestamp: u64) -> Option<PriceData> {
-        if asset != Asset::Other(symbol_short!("BTC")) || timestamp + DAY < env.ledger().timestamp() {
+        let last = Self::last_timestamp(env.clone());
+        if asset != Asset::Other(symbol_short!("BTC"))
+            || timestamp + DAY < env.ledger().timestamp()
+            || timestamp + 255 * STEP < last
+        {
             return None;
         }
         let price = env.storage().persistent().get(&MockKey::Tick(timestamp))?;
@@ -65,6 +70,7 @@ struct World {
     owner: Address,
     operator: Address,
     now: u64,
+    hashes: Cell<u8>,
 }
 
 impl World {
@@ -80,14 +86,18 @@ impl World {
         let registry = RegistryClient::new(&env, &registry_id);
         let owner = Address::generate(&env);
         let operator = Address::generate(&env);
-        World { env, registry, oracle, owner, operator, now: T0 }
+        World { env, registry, oracle, owner, operator, now: T0, hashes: Cell::new(0) }
     }
 
+    /// Fair terms with a new rules hash every time.
     fn terms(&self) -> Terms {
+        self.hashes.set(self.hashes.get() + 1);
         Terms {
-            rules_hash: BytesN::from_array(&self.env, &[7; 32]),
+            rules_hash: BytesN::from_array(&self.env, &[self.hashes.get(); 32]),
             asset: symbol_short!("BTC"),
             cost_bps: 10,
+            min_stop_bps: 50,
+            max_stop_bps: 250,
             max_hold: 2 * DAY,
             ends_at: self.now + 30 * DAY,
         }
@@ -126,10 +136,11 @@ impl World {
 #[test]
 fn registers_the_terms_and_numbers_records() {
     let w = World::new();
-    let id = w.start();
+    let terms = w.terms();
+    let id = w.registry.register(&w.owner, &w.operator, &terms);
     assert_eq!(id, 1);
     let record = w.registry.record(&id);
-    assert_eq!(record.terms, w.terms());
+    assert_eq!(record.terms, terms);
     assert_eq!(record.registered_at, T0);
     assert_eq!(record.status, Status::Running);
     assert_eq!(w.start(), 2);
@@ -148,6 +159,9 @@ fn refuses_terms_that_cannot_give_a_fair_test() {
     assert_eq!(try_with(Terms { ends_at: T0 + 60, ..t.clone() }), Error::BadDuration);
     assert_eq!(try_with(Terms { ends_at: T0 + 800 * DAY, ..t.clone() }), Error::BadDuration);
     assert_eq!(try_with(Terms { max_hold: 0, ..t.clone() }), Error::BadHoldTime);
+    assert_eq!(try_with(Terms { min_stop_bps: 5, max_stop_bps: 5, ..t.clone() }), Error::BadStop);
+    assert_eq!(try_with(Terms { min_stop_bps: 200, max_stop_bps: 100, ..t.clone() }), Error::BadStop);
+    assert_eq!(try_with(Terms { min_stop_bps: 100, max_stop_bps: 501, ..t.clone() }), Error::BadStop);
     assert_eq!(try_with(Terms { asset: Symbol::new(&w.env, "NOPE"), ..t }), Error::AssetNotQuoted);
 }
 
@@ -292,7 +306,7 @@ fn time_limit_closes_the_trade() {
 }
 
 #[test]
-fn an_unchecked_trade_is_a_full_loss() {
+fn an_unchecked_trade_costs_two_stops() {
     let mut w = World::new();
     let id = w.start();
     w.filled(id, Side::Long, 200, 400);
@@ -300,7 +314,7 @@ fn an_unchecked_trade_is_a_full_loss() {
     w.tick(103.0);
     w.registry.advance(&id, &10);
     let trade = w.registry.trades(&id, &1, &10).get(0).unwrap();
-    assert_eq!((trade.reason, trade.r), (ExitReason::Unverified, -10_500));
+    assert_eq!((trade.reason, trade.r), (ExitReason::Unverified, -20_500));
     assert_eq!(w.registry.record(&id).score.unverified, 1);
 }
 
@@ -359,7 +373,9 @@ fn one_trade_at_a_time_and_only_the_operator() {
 fn refuses_stops_that_cannot_be_judged() {
     let w = World::new();
     let id = w.start();
-    assert_eq!(w.registry.try_open(&id, &Side::Long, &5, &400).unwrap_err().unwrap(), Error::BadStop);
+    // The terms allow stops from 50 to 250.
+    assert_eq!(w.registry.try_open(&id, &Side::Long, &49, &400).unwrap_err().unwrap(), Error::BadStop);
+    assert_eq!(w.registry.try_open(&id, &Side::Long, &251, &400).unwrap_err().unwrap(), Error::BadStop);
     assert_eq!(w.registry.try_open(&id, &Side::Long, &200, &9_500).unwrap_err().unwrap(), Error::BadTarget);
     assert_eq!(w.registry.try_open(&9, &Side::Long, &200, &400).unwrap_err().unwrap(), Error::RecordNotFound);
 }
@@ -420,20 +436,186 @@ fn only_the_registered_rules_can_be_revealed() {
     assert_eq!(w.registry.try_reveal(&id, &salt, &rules).unwrap_err().unwrap(), Error::AlreadyRevealed);
 }
 
+const EASY: Criteria = Criteria {
+    min_trades: 1,
+    min_days: 0,
+    min_avg_r: i64::MIN / 1_000,
+    max_drawdown_r: i64::MAX,
+    max_unverified: 0,
+    min_t_x100: 0,
+    completed_only: false,
+};
+
+#[test]
+fn a_stop_does_not_disappear_when_the_oracle_forgets_it() {
+    // The oracle still promises this tick (it is less than a day old) but no longer answers for it.
+    for ticks_later in [253, 254, 255, 256, 270, 284] {
+        let mut w = World::new();
+        let id = w.start();
+        let entry_at = w.filled(id, Side::Long, 200, 0);
+        w.tick(90.0);
+        w.now = entry_at + STEP + ticks_later * STEP;
+        w.env.ledger().set_timestamp(w.now);
+        w.oracle.set(&w.now, &(P100 * 103 / 100));
+        w.registry.close(&id);
+        w.registry.advance(&id, &10);
+        let trade = w.registry.trades(&id, &1, &1).get(0).unwrap();
+        assert!(trade.r < -2 * ONE_R, "{ticks_later} ticks later: {:?} {}", trade.reason, trade.r);
+        let want = if ticks_later < 255 { ExitReason::Stop } else { ExitReason::Unverified };
+        assert_eq!(trade.reason, want, "{ticks_later} ticks later");
+    }
+}
+
+#[test]
+fn silence_does_not_pay_after_a_stop_was_reached() {
+    let mut w = World::new();
+    let id = w.start();
+    w.filled(id, Side::Long, 200, 0);
+    w.tick(97.5);
+    w.registry.advance(&id, &10);
+    w.filled(id, Side::Long, 200, 0);
+    w.wait(DAY + 2 * STEP);
+    w.tick(100.0);
+    w.registry.advance(&id, &10);
+    let trades = w.registry.trades(&id, &1, &10);
+    assert_eq!(trades.get(1).unwrap().reason, ExitReason::Unverified);
+    assert!(trades.get(1).unwrap().r < trades.get(0).unwrap().r);
+}
+
+#[test]
+fn a_trade_ends_when_the_oracle_stops_quoting_the_asset() {
+    let mut w = World::new();
+    let id = w.start();
+    w.filled(id, Side::Long, 200, 0);
+    w.tick(98.5);
+    // The oracle goes on for other assets, a keeper keeps checking.
+    for _ in 0..23 {
+        w.wait(3_600);
+        w.oracle.skip(&w.now);
+        w.registry.advance(&id, &50);
+    }
+    assert!(w.registry.position(&id).is_some());
+    w.wait(3_600);
+    w.oracle.skip(&w.now);
+    w.registry.advance(&id, &50);
+    assert_eq!(w.registry.trades(&id, &1, &1).get(0).unwrap().reason, ExitReason::Unverified);
+    w.wait(31 * DAY);
+    assert_eq!(w.registry.finish(&id), Status::Completed);
+}
+
+#[test]
+fn a_trade_ends_when_the_whole_oracle_stops() {
+    let mut w = World::new();
+    let id = w.start();
+    w.filled(id, Side::Long, 200, 0);
+    w.wait(DAY - 1);
+    w.registry.advance(&id, &50);
+    assert!(w.registry.position(&id).is_some());
+    w.wait(1);
+    w.registry.advance(&id, &50);
+    assert_eq!(w.registry.trades(&id, &1, &1).get(0).unwrap().reason, ExitReason::Unverified);
+}
+
+#[test]
+fn no_entry_while_the_feed_is_catching_up() {
+    let mut w = World::new();
+    let id = w.start();
+    w.tick(90.0);
+    w.wait(20);
+    w.registry.open(&id, &Side::Short, &200, &0);
+    // The market is already at 60. The feed gets there in steps of 10%.
+    for price in [81.0, 72.9, 65.6] {
+        w.tick(price);
+    }
+    w.registry.advance(&id, &10);
+    assert_eq!(w.registry.position(&id).unwrap().phase, Phase::Opening);
+    w.tick(61.0);
+    w.registry.advance(&id, &10);
+    assert_eq!(w.registry.position(&id).unwrap().entry, P100 * 61 / 100);
+}
+
+#[test]
+fn a_rules_hash_can_be_registered_once() {
+    let w = World::new();
+    let terms = w.terms();
+    w.registry.register(&w.owner, &w.operator, &terms);
+    let copycat = Address::generate(&w.env);
+    assert_eq!(w.registry.try_register(&copycat, &copycat, &terms).unwrap_err().unwrap(), Error::HashTaken);
+}
+
 #[test]
 fn other_contracts_can_ask_for_evidence() {
     let mut w = World::new();
     let id = w.start();
-    let ask = Criteria { min_trades: 2, min_days: 3, min_avg_r: 1, max_drawdown_r: 2 * ONE_R, max_unverified: 0 };
-    for _ in 0..2 {
+    let ask = Criteria { min_trades: 2, min_days: 3, min_avg_r: 1, max_drawdown_r: 2 * ONE_R, ..EASY };
+    let win = |w: &mut World| {
         w.filled(id, Side::Long, 200, 400);
         w.tick(105.0);
         w.registry.advance(&id, &10);
-    }
-    assert!(!w.registry.meets(&id, &ask));
+    };
+    win(&mut w);
+    win(&mut w);
+    // Waiting is not evidence. Only the time up to the last closed trade counts.
     w.wait(3 * DAY);
+    assert!(!w.registry.meets(&id, &ask));
+    win(&mut w);
     assert!(w.registry.meets(&id, &ask));
-    assert!(!w.registry.meets(&id, &Criteria { min_trades: 3, ..ask }));
+    assert!(!w.registry.meets(&id, &Criteria { min_trades: 4, ..ask.clone() }));
+    assert!(!w.registry.meets(&id, &Criteria { completed_only: true, ..ask.clone() }));
+    w.wait(31 * DAY);
+    w.registry.finish(&id);
+    assert!(w.registry.meets(&id, &Criteria { completed_only: true, ..ask }));
+}
+
+#[test]
+fn evidence_does_not_pass_while_a_loss_may_be_waiting() {
+    let mut w = World::new();
+    let id = w.start();
+    w.filled(id, Side::Long, 200, 400);
+    w.tick(105.0);
+    w.registry.advance(&id, &10);
+    let ask = Criteria { max_drawdown_r: ONE_R, ..EASY };
+    assert!(w.registry.meets(&id, &ask));
+    w.filled(id, Side::Long, 200, 400);
+    assert!(w.registry.meets(&id, &ask));
+    w.tick(90.0);
+    assert!(!w.registry.meets(&id, &ask));
+    w.registry.advance(&id, &10);
+    assert!(!w.registry.meets(&id, &ask));
+}
+
+#[test]
+fn giving_up_while_ahead_does_not_pass() {
+    let mut w = World::new();
+    let id = w.start();
+    w.filled(id, Side::Long, 200, 400);
+    w.tick(105.0);
+    w.registry.advance(&id, &10);
+    assert!(w.registry.meets(&id, &EASY));
+    w.registry.finish(&id);
+    assert!(!w.registry.meets(&id, &EASY));
+}
+
+#[test]
+fn one_lucky_trade_and_many_flat_ones_are_not_evidence() {
+    let mut w = World::new();
+    let id = w.start();
+    w.filled(id, Side::Long, 50, 200);
+    w.tick(103.0);
+    w.registry.advance(&id, &10);
+    for _ in 0..9 {
+        w.filled(id, Side::Long, 250, 0);
+        w.wait(20);
+        w.registry.close(&id);
+        w.tick(100.0);
+        w.tick(100.0);
+        w.registry.advance(&id, &10);
+    }
+    let padded = Criteria { min_trades: 10, min_avg_r: ONE_R / 10, max_drawdown_r: ONE_R, ..EASY };
+    assert!(w.registry.meets(&id, &padded));
+    // Average 0.344R, standard error 0.384R: t is about 0.9.
+    assert!(!w.registry.meets(&id, &Criteria { min_t_x100: 100, ..padded.clone() }));
+    assert!(w.registry.meets(&id, &Criteria { min_t_x100: 85, ..padded }));
 }
 
 /// Plays a random market and compares the contract with a second, separately written calculation.

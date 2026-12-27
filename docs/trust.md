@@ -2,16 +2,20 @@
 
 ## Guaranteed by the contract
 
-- The rules hash, market, cost, longest holding time and end date cannot change after registration.
+- The rules hash, market, cost, stop range, longest holding time and end date cannot change after registration.
+- A rules hash can be registered once, so nobody can copy a hash and claim the same discovery.
 - Fills never use a price that existed when the signal arrived. The next oracle price can summarise minutes that have
   already passed, so it is skipped and the one after it is used.
+- No entry is filled on a price that moved more than 8% in one step. Reflector's nodes limit how fast a price can move, so
+  after a crash the next prices can be foreseen.
 - Every oracle price between entry and exit is checked in order. If a stop and an exit signal fall in the same stretch,
   the earlier one counts.
 - A stop is filled at the oracle price that crossed it, which can be worse than the stop. A target is filled at the
   target, never better.
 - Every trade pays the registered cost. Rounding always goes against the trader.
+- A trade that nobody checked in time costs twice the planned loss and is counted as unverified.
 - A test that is stopped before its end date stays on the owner's profile as stopped early.
-- There is no admin and no upgrade. Nobody, Tradora included, can edit or delete a record.
+- The registry has no admin and no upgrade. Nobody, Tradora included, can edit or delete a record.
 
 ## Checkable by anyone, but not enforced
 
@@ -28,10 +32,17 @@
   twenty tests is not evidence.
 - **Five-minute prices.** A spike between two oracle prices is not seen. Tight stops look slightly better here than on an
   exchange, so stops under 0.2% are refused.
-- **Prices for 24 hours.** The oracle keeps one day of prices. If nobody calls `advance` for that long, the trade is
-  booked as a full loss and marked unverified. A long outage of the oracle or of the network would do the same to an
-  honest trader.
-- **The oracle.** The registry trusts Reflector's price. It is fixed when the contract is deployed.
+- **About 21 hours to check a price.** Reflector answers for its newest 255 five-minute prices. If nobody calls `advance`
+  for that long, the trade is booked as unverified. A long outage of the oracle or of the network would do the same to an
+  honest trader, even to a trade that was never filled.
+- **Gaps.** If the price jumps over a stop by more than one extra stop distance, an unverified trade costs less than the
+  real loss. Anyone can prevent it by calling `advance`, and `meets` can ask for zero unverified trades.
+- **The open trade.** `meets` refuses while prices are waiting to be checked, but it does not count the open result of a
+  live trade.
+- **The cost.** The trader picks it, from 0.02% up. It is part of the public terms: a low cost on a thin market is a reason
+  to doubt a record.
+- **The oracle.** The registry trusts Reflector's price. Reflector has its own operators and can be upgraded by them. The
+  address of the oracle is fixed when the registry is deployed.
 - **Luck.** Under 30 trades the app says that the sample is too small. Above that it shows a range for the average result.
   Neither turns past results into a promise.
 - **Test network.** Stellar resets the test network from time to time. Records on it do not last.

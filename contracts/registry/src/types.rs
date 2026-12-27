@@ -33,7 +33,8 @@ pub enum ExitReason {
     Signal = 2,
     /// The registered maximum holding time ran out.
     Time = 3,
-    /// Nobody checked the trade before the oracle dropped the prices. Booked as a full loss.
+    /// The prices needed to judge the trade are gone: nobody checked it in time, or the oracle stopped quoting the
+    /// asset. Booked as twice the planned loss, so that silence never pays.
     Unverified = 4,
 }
 
@@ -58,9 +59,13 @@ pub struct Terms {
     pub asset: Symbol,
     /// Round-trip trading cost charged to every trade, in basis points.
     pub cost_bps: u32,
+    /// Tightest and widest stop a trade may use, in basis points. Results are measured in stops, so a trader who
+    /// could choose any stop for any trade could also choose how much each trade counts.
+    pub min_stop_bps: u32,
+    pub max_stop_bps: u32,
     /// Longest time a trade may stay open, in seconds.
     pub max_hold: u64,
-    /// End of the test. No new trade opens after it.
+    /// End of the test. No entry signal is accepted from this moment on.
     pub ends_at: u64,
 }
 
@@ -113,6 +118,8 @@ pub struct Position {
     pub entry_at: u64,
     /// Next oracle tick to check.
     pub cursor: u64,
+    /// Last tick with a price, or the signal time before there was one.
+    pub priced_at: u64,
 }
 
 #[contracttype]
@@ -125,6 +132,8 @@ pub struct Trade {
     pub signal_at: u64,
     pub entry: i128,
     pub entry_at: u64,
+    /// Zero when the strategy never asked to leave.
+    pub exit_signal_at: u64,
     pub exit: i128,
     pub exit_at: u64,
     pub reason: ExitReason,
@@ -154,12 +163,18 @@ pub struct Profile {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Criteria {
     pub min_trades: u32,
+    /// Days between the registration and the last closed trade.
     pub min_days: u32,
     /// Lowest acceptable average result per trade, in 1/10_000 R.
     pub min_avg_r: i64,
     /// Highest acceptable drawdown, in 1/10_000 R.
     pub max_drawdown_r: i64,
     pub max_unverified: u32,
+    /// Lowest acceptable t-statistic of the results, times 100. It is the average result divided by its own
+    /// uncertainty: one lucky trade among many flat ones scores about 1, however good the average looks.
+    pub min_t_x100: u32,
+    /// Only accept tests that ran until their registered end date.
+    pub completed_only: bool,
 }
 
 #[contracterror]
@@ -181,4 +196,5 @@ pub enum Error {
     WrongRules = 13,
     AlreadyRevealed = 14,
     RulesTooLong = 15,
+    HashTaken = 16,
 }

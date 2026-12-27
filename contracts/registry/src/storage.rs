@@ -1,4 +1,4 @@
-use soroban_sdk::{contracttype, Address, Env, IntoVal, Val, Vec};
+use soroban_sdk::{contracttype, Address, BytesN, Env, IntoVal, Val, Vec};
 
 use crate::types::{Error, Position, Profile, Record, Rules, Status, Trade};
 
@@ -26,6 +26,8 @@ enum Key {
     Rules(u32),
     Owner(Address),
     Profile(Address),
+    /// Record that holds a rules hash.
+    Hash(BytesN<32>),
 }
 
 fn put<V: IntoVal<Env, Val>>(env: &Env, key: &Key, value: &V) {
@@ -97,6 +99,14 @@ pub fn rules(env: &Env, id: u32) -> Option<Rules> {
 
 pub fn set_rules(env: &Env, id: u32, rules: &Rules) {
     put(env, &Key::Rules(id), rules);
+}
+
+pub fn hash_taken(env: &Env, hash: &BytesN<32>) -> bool {
+    env.storage().persistent().has(&Key::Hash(hash.clone()))
+}
+
+pub fn take_hash(env: &Env, hash: &BytesN<32>, id: u32) {
+    put(env, &Key::Hash(hash.clone()), &id);
 }
 
 pub fn owner_records(env: &Env, owner: &Address) -> Vec<u32> {

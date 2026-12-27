@@ -14,7 +14,7 @@ const en = {
   liveExample: 'Live from the contract',
   howTitle: 'How a record is made',
   how: [
-    ['Seal the rules', 'A hash of the rules, the trading cost, the longest holding time and the end date go on the ledger. None of them can change later.'],
+    ['Seal the rules', 'A hash of the rules, the trading cost, the stop range, the longest holding time and the end date go on the ledger. None of them can change later.'],
     ['Send signals', 'The strategy engine sends entry and exit signals. It cannot name a price.'],
     ['The contract trades on paper', 'Entries and exits use the first oracle price whose whole period starts after the signal. Stops and targets are checked on every five-minute price.'],
     ['Anyone can check', 'Any visitor can run the price check, recalculate every result and, once the rules are published, replay them.'],
@@ -98,6 +98,7 @@ const en = {
   terms: 'Sealed terms',
   cost: 'Cost per trade',
   hold: 'Longest holding time',
+  stopRange: 'Allowed stop',
   hash: 'Rules hash',
   owner: 'Trader',
   operator: 'Signals sent by',
@@ -178,7 +179,7 @@ const tr: typeof en = {
   liveExample: 'Kontrattan canlı',
   howTitle: 'Bir kayıt nasıl oluşur',
   how: [
-    ['Kuralları mühürle', 'Kuralların özeti, işlem maliyeti, en uzun işlem süresi ve bitiş tarihi deftere yazılır. Hiçbiri sonradan değişmez.'],
+    ['Kuralları mühürle', 'Kuralların özeti, işlem maliyeti, stop aralığı, en uzun işlem süresi ve bitiş tarihi deftere yazılır. Hiçbiri sonradan değişmez.'],
     ['Sinyal gönder', 'Strateji motoru giriş ve çıkış sinyali gönderir. Fiyat söyleyemez.'],
     ['Sanal işlemi kontrat yapar', 'Giriş ve çıkışta, bütün dönemi sinyalden sonra başlayan ilk fiyat kullanılır. Stop ve hedefe her beş dakikalık fiyatta bakılır.'],
     ['Herkes kontrol edebilir', 'İsteyen herkes fiyat kontrolünü çalıştırır, sonuçları yeniden hesaplar; kurallar yayınlanınca baştan oynatır.'],
@@ -262,6 +263,7 @@ const tr: typeof en = {
   terms: 'Mühürlü şartlar',
   cost: 'İşlem başına maliyet',
   hold: 'En uzun işlem süresi',
+  stopRange: 'İzin verilen stop',
   hash: 'Kural özeti',
   owner: 'Kaydeden',
   operator: 'Sinyali gönderen',

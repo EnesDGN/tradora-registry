@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import type { Candle } from './market.ts'
-import { atr, conditionSeries, entryAt, unsupported, type Condition, type Rules } from './rules.ts'
+import { atr, conditionSeries, entryAt, stopRange, unsupported, type Condition, type Rules } from './rules.ts'
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/engine.json', import.meta.url), 'utf8')) as {
   candles: number[][]
@@ -42,14 +42,14 @@ test('a signal never depends on later candles', () => {
 
 test('stop and target distances', () => {
   const any = fixture.conditions[0].condition
-  assert.deepEqual(entryAt(rules([any]), candles, 100), { side: 'long', stopBps: 200, targetBps: 400 })
+  assert.deepEqual(entryAt(rules([any]), candles, 100, stopRange(rules([any]), candles)), { side: 'long', stopBps: 200, targetBps: 400 })
   const byAtr = rules([any], { stop_loss: { type: 'atr', value: 2 }, take_profit: { type: 'rr_ratio', value: 3 } })
   const range = atr(candles, 14)
   for (const [i, value] of Object.entries(fixture.atr14)) assert.ok(Math.abs(range[+i] - value) < 1e-3)
-  const { stopBps, targetBps } = entryAt(byAtr, candles, 200)!
+  const { stopBps, targetBps } = entryAt(byAtr, candles, 200, stopRange(byAtr, candles.slice(0, 201)))!
   assert.equal(stopBps, Math.round((range[200] * 2 * 10_000) / candles[200].close))
   assert.ok(Math.abs(targetBps - stopBps * 3) <= 2)
-  assert.equal(entryAt(rules([any], { stop_loss: { type: 'percent', value: 0.1 } }), candles, 100), null)
+  assert.equal(entryAt(rules([any], { stop_loss: { type: 'percent', value: 3 } }), candles, 100, { minStopBps: 100, maxStopBps: 200 }), null)
 })
 
 test('rules it cannot run are refused, never ignored', () => {

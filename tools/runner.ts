@@ -44,8 +44,8 @@ async function step(id: number, path: string) {
     return
   }
   if (now < record.terms.endsAt && conditionSeries(strategy.rules, candles, 'entry')[last]) {
-    const signal = entryAt(strategy.rules, candles, last)
-    if (!signal) return console.log(stamp(), `record ${id}: signal skipped, its stop or target is outside what the registry accepts`)
+    const signal = entryAt(strategy.rules, candles, last, record.terms)
+    if (!signal) return console.log(stamp(), `record ${id}: signal skipped, its stop or target is outside the registered terms`)
     const { result, hash } = await registry.open(id, signal.side, signal.stopBps, signal.targetBps)
     console.log(stamp(), `record ${id}: ${signal.side} signal, trade ${result}, stop ${signal.stopBps} bps, target ${signal.targetBps} bps`, hash)
   }

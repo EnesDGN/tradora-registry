@@ -31,7 +31,17 @@ const MAX_COST_BPS: u32 = 1_000;
 /// Tighter stops cannot be judged fairly on five-minute prices.
 const MIN_STOP_BPS: u32 = 20;
 const MAX_STOP_BPS: u32 = 5_000;
+/// The widest registered stop may be this many times the tightest one.
+const MAX_STOP_RATIO: u32 = 5;
 const MAX_TARGET_BPS: u32 = 9_000;
+/// Reflector promises a day of history but answers `None` for anything more than 255 ticks behind its newest one.
+/// Without this limit an old stop would look like a tick the oracle never published, and disappear.
+const READABLE_TICKS: u64 = 255;
+/// A trade whose asset has had no price for this long is closed as unverified.
+const SILENT_FEED: u64 = DAY;
+/// Reflector's nodes move a price by at most 10% per tick, so after a crash the feed trails the market and its next
+/// ticks can be foreseen. No entry is filled on a tick that moved more than this.
+const MAX_ENTRY_STEP_BPS: i128 = 800;
 /// Most trades or records returned by one call.
 const PAGE: u32 = 50;
 /// Longest rules text the registry keeps, in bytes.
@@ -65,6 +75,17 @@ impl Registry {
         if terms.ends_at < now + MIN_DURATION || terms.ends_at > now + MAX_DURATION {
             return Err(Error::BadDuration);
         }
+        let Terms { min_stop_bps, max_stop_bps, .. } = terms;
+        if min_stop_bps < MIN_STOP_BPS
+            || max_stop_bps > MAX_STOP_BPS
+            || !(min_stop_bps..=min_stop_bps * MAX_STOP_RATIO).contains(&max_stop_bps)
+        {
+            return Err(Error::BadStop);
+        }
+        // A copy of somebody else's hash, with their public signals repeated, would look like the same discovery.
+        if storage::hash_taken(&env, &terms.rules_hash) {
+            return Err(Error::HashTaken);
+        }
         let config = storage::config(&env);
         if terms.max_hold < config.resolution || terms.max_hold > MAX_HOLD {
             return Err(Error::BadHoldTime);
@@ -76,6 +97,7 @@ impl Registry {
 
         let id = storage::next_id(&env);
         storage::add_to_owner(&env, &owner, id);
+        storage::take_hash(&env, &terms.rules_hash, id);
         let record = Record {
             id,
             owner: owner.clone(),
@@ -108,7 +130,7 @@ impl Registry {
         if storage::position(&env, id).is_some() {
             return Err(Error::PositionLive);
         }
-        if !(MIN_STOP_BPS..=MAX_STOP_BPS).contains(&stop_bps) {
+        if !(record.terms.min_stop_bps..=record.terms.max_stop_bps).contains(&stop_bps) {
             return Err(Error::BadStop);
         }
         if target_bps > MAX_TARGET_BPS {
@@ -132,6 +154,7 @@ impl Registry {
                 entry: 0,
                 entry_at: 0,
                 cursor: first_blind_tick(now, storage::config(&env).resolution),
+                priced_at: now,
             },
         );
         Signal { id, no, side, stop_bps, target_bps, exit: false }.publish(&env);
@@ -180,17 +203,21 @@ impl Registry {
             if tick > newest {
                 break;
             }
-            if tick + config.retention <= now + config.resolution {
-                let r = score::unverified_r(position.stop_bps, record.terms.cost_bps);
-                finish_trade(&env, &mut record, &position, 0, now, ExitReason::Unverified, r);
-                return Ok(0);
+            let forgotten = tick + READABLE_TICKS * config.resolution <= newest;
+            if forgotten || tick + config.retention <= now + config.resolution {
+                return Ok(finish_unverified(&env, &mut record, &position, now));
             }
+            let price_at = |tick: u64| feed.price(&asset, &tick).map(|p| p.price).filter(|p| *p > 0);
             position.cursor += config.resolution;
             // The oracle skipped this tick. It is still inside the history window, so nothing was lost.
-            let Some(price) = feed.price(&asset, &tick).map(|p| p.price).filter(|p| *p > 0) else {
+            let Some(price) = price_at(tick) else {
                 continue;
             };
+            position.priced_at = tick;
             if position.phase == Phase::Opening {
+                if price_at(tick - config.resolution).is_some_and(|before| jumped(before, price)) {
+                    continue;
+                }
                 position.entry = price;
                 position.entry_at = tick;
                 position.phase = if position.exit_signal_at == 0 { Phase::Open } else { Phase::Closing };
@@ -204,6 +231,9 @@ impl Registry {
             }
         }
 
+        if position.cursor > newest && now >= position.priced_at + SILENT_FEED {
+            return Ok(finish_unverified(&env, &mut record, &position, now));
+        }
         storage::set_position(&env, id, &position);
         storage::touch(&env, id);
         Ok(waiting(position.cursor, newest, config.resolution))
@@ -253,7 +283,8 @@ impl Registry {
         Ok(())
     }
 
-    /// Tells whether a text and salt are the registered ones, without publishing them.
+    /// Tells whether a text and salt are the registered ones. Simulate this call to keep them private: a submitted
+    /// transaction is public.
     pub fn check_rules(env: Env, id: u32, salt: BytesN<32>, rules: Bytes) -> Result<bool, Error> {
         Ok(rules_hash(&env, &salt, &rules) == storage::record(&env, id)?.terms.rules_hash)
     }
@@ -317,15 +348,30 @@ impl Registry {
 
     /// Lets another contract ask for a minimum of evidence before it relies on a strategy.
     /// Says something about the past only, never about future results.
+    /// A test that was given up never passes. A live trade with unchecked prices does not pass either, because a loss
+    /// may be waiting in them: call `advance` first. The open result of a checked live trade is not counted.
     pub fn meets(env: Env, id: u32, criteria: Criteria) -> Result<bool, Error> {
         let record = storage::record(&env, id)?;
-        let until = if record.finished_at == 0 { env.ledger().timestamp() } else { record.finished_at };
+        let wanted = if criteria.completed_only { Status::Completed } else { record.status };
+        if record.status == Status::StoppedEarly || record.status != wanted {
+            return Ok(false);
+        }
+        if let Some(position) = storage::position(&env, id) {
+            let config = storage::config(&env);
+            let newest = OracleClient::new(&env, &config.oracle).last_timestamp();
+            if position.cursor <= newest || position.cursor + 2 * config.resolution < env.ledger().timestamp() {
+                return Ok(false);
+            }
+        }
         let score = &record.score;
+        // Idle time after the last trade is not evidence.
+        let until = storage::trade(&env, id, score.trades).map_or(record.registered_at, |last| last.exit_at);
         Ok(score.trades >= criteria.min_trades
             && until - record.registered_at >= criteria.min_days as u64 * DAY
             && score.net_r as i128 >= criteria.min_avg_r as i128 * score.trades as i128
             && score.max_drawdown_r <= criteria.max_drawdown_r
-            && score.unverified <= criteria.max_unverified)
+            && score.unverified <= criteria.max_unverified
+            && score::t_at_least(score, criteria.min_t_x100))
     }
 }
 
@@ -339,6 +385,10 @@ fn rules_hash(env: &Env, salt: &BytesN<32>, rules: &Bytes) -> BytesN<32> {
 /// very next tick may already contain prices the trader saw. Skipping it removes that head start.
 fn first_blind_tick(signal_at: u64, resolution: u64) -> u64 {
     (signal_at + resolution).div_ceil(resolution) * resolution
+}
+
+fn jumped(before: i128, price: i128) -> bool {
+    (price - before).abs() * 10_000 > before * MAX_ENTRY_STEP_BPS
 }
 
 fn exit_at(position: &Position, terms: &Terms, tick: u64, price: i128, resolution: u64) -> Option<(i128, ExitReason)> {
@@ -359,6 +409,13 @@ fn exit_at(position: &Position, terms: &Terms, tick: u64, price: i128, resolutio
     None
 }
 
+/// Books a trade that can no longer be judged. Returns the number of waiting ticks, which is none.
+fn finish_unverified(env: &Env, record: &mut Record, position: &Position, now: u64) -> u32 {
+    let r = score::unverified_r(position.stop_bps, record.terms.cost_bps);
+    finish_trade(env, record, position, 0, now, ExitReason::Unverified, r);
+    0
+}
+
 fn finish_trade(
     env: &Env,
     record: &mut Record,
@@ -376,6 +433,7 @@ fn finish_trade(
         signal_at: position.signal_at,
         entry: position.entry,
         entry_at: position.entry_at,
+        exit_signal_at: position.exit_signal_at,
         exit,
         exit_at,
         reason,

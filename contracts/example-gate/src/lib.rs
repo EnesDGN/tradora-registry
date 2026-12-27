@@ -16,6 +16,8 @@ pub struct Criteria {
     pub min_avg_r: i64,
     pub max_drawdown_r: i64,
     pub max_unverified: u32,
+    pub min_t_x100: u32,
+    pub completed_only: bool,
 }
 
 /// The one registry function this contract needs.
@@ -48,7 +50,8 @@ impl Gate {
         env.storage().instance().set(&Key::Criteria, &criteria);
     }
 
-    /// Lists a strategy. Anyone can ask, the registry decides.
+    /// Lists a strategy. Anyone can ask, the registry decides. The answer is a snapshot: a real product would ask
+    /// again before it relies on the listing.
     pub fn list(env: Env, record_id: u32) -> Result<(), Error> {
         let registry: Address = env.storage().instance().get(&Key::Registry).unwrap();
         let criteria: Criteria = env.storage().instance().get(&Key::Criteria).unwrap();
@@ -84,8 +87,15 @@ mod test {
     fn lists_only_with_enough_evidence() {
         let env = Env::new_with_config(EnvTestConfig { capture_snapshot_at_drop: false });
         let registry = env.register(FakeRegistry, ());
-        let criteria =
-            Criteria { min_trades: 30, min_days: 60, min_avg_r: 0, max_drawdown_r: 100_000, max_unverified: 0 };
+        let criteria = Criteria {
+            min_trades: 30,
+            min_days: 60,
+            min_avg_r: 0,
+            max_drawdown_r: 100_000,
+            max_unverified: 0,
+            min_t_x100: 200,
+            completed_only: false,
+        };
         let gate = GateClient::new(&env, &env.register(Gate, (registry, criteria)));
         gate.list(&1);
         assert!(gate.is_listed(&1));

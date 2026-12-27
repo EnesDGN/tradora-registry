@@ -4,7 +4,7 @@
  * refused with a reason, never skipped: a rule that is silently ignored would make every check worthless.
  */
 import type { Candle } from './market.ts'
-import type { Side } from './types.ts'
+import type { Side, Terms } from './types.ts'
 
 export type Operand =
   | { type: 'INDICATOR'; name: 'RSI' | 'EMA' | 'SMA'; period: number }
@@ -43,6 +43,8 @@ export interface Strategy {
   description: string
   rules: Rules
 }
+
+export type StopRange = Pick<Terms, 'minStopBps' | 'maxStopBps'>
 
 export interface EntrySignal {
   side: Side
@@ -97,19 +99,18 @@ export function conditionSeries(rules: Rules, candles: Candle[], which: 'entry' 
   return candles.map((_, i) => (all ? each.every((s) => s[i]) : each.some((s) => s[i])))
 }
 
-/** The registry accepts stops from 0.2 % to 50 % and targets up to 90 %. */
-const STOP_RANGE = [20, 5_000]
+/** The registry accepts targets up to 90%. */
 const MAX_TARGET = 9_000
 
-/** Stop and target distance in basis points for a signal at candle `i`, or null when the registry cannot take it. */
-export function entryAt(rules: Rules, candles: Candle[], i: number): EntrySignal | null {
+/** Stop and target distance in basis points for a signal at candle `i`, or null when it does not fit the registered terms. */
+export function entryAt(rules: Rules, candles: Candle[], i: number, terms: StopRange): EntrySignal | null {
   const close = candles[i].close
   const stop = rules.stop_loss.type === 'percent'
     ? rules.stop_loss.value * 100
     : (atr(candles, 14)[i] * rules.stop_loss.value * 10_000) / close
   const target = rules.take_profit.type === 'percent' ? rules.take_profit.value * 100 : stop * rules.take_profit.value
   const signal = { side: rules.side, stopBps: Math.round(stop), targetBps: Math.round(target) }
-  const fits = signal.stopBps >= STOP_RANGE[0] && signal.stopBps <= STOP_RANGE[1] && signal.targetBps <= MAX_TARGET
+  const fits = signal.stopBps >= terms.minStopBps && signal.stopBps <= terms.maxStopBps && signal.targetBps <= MAX_TARGET
   return fits ? signal : null
 }
 
@@ -183,4 +184,19 @@ function smooth(x: number[], alpha: number, min: number): number[] {
     seen += 1
     return seen < min ? NaN : value
   })
+}
+
+/** Widest registered stop divided by the tightest one, as the contract limits it. */
+const MAX_STOP_RATIO = 5
+
+/** Stop range to register: exact for percent stops, room on both sides of today's value for ATR stops. */
+export function stopRange(rules: Rules, candles: Candle[]): StopRange {
+  if (rules.stop_loss.type === 'percent') {
+    const stop = Math.round(rules.stop_loss.value * 100)
+    return { minStopBps: stop, maxStopBps: stop }
+  }
+  const last = candles.length - 1
+  const today = (atr(candles, 14)[last] * rules.stop_loss.value * 10_000) / candles[last].close
+  const minStopBps = Math.max(20, Math.round(today / Math.sqrt(MAX_STOP_RATIO)))
+  return { minStopBps, maxStopBps: Math.min(5_000, minStopBps * MAX_STOP_RATIO) }
 }

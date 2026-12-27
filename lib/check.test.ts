@@ -28,19 +28,19 @@ const strategy: Strategy = {
 const record = (score: Partial<Record['score']> = {}): Record => ({
   id: 1, owner: 'G', operator: 'G', status: 'completed', finishedAt: start + 100 * HOUR, revealed: true, started: 1,
   registeredAt: start,
-  terms: { rulesHash: '', asset: 'BTC', costBps: 10, maxHold: 86_400, endsAt: start + 100 * HOUR },
+  terms: { rulesHash: '', asset: 'BTC', costBps: 10, minStopBps: 200, maxStopBps: 200, maxHold: 86_400, endsAt: start + 100 * HOUR },
   score: { trades: 0, wins: 0, unverified: 0, netR: 0, wonR: 0, lostR: 0, maxDrawdownR: 0, ...score },
 })
 
 const trade = (more: Partial<Trade> = {}): Trade => ({
   no: 1, side: 'long', stopBps: 200, targetBps: 400, signalAt: start + 5 * HOUR + 30, entry: 100, entryAt: start + 5 * HOUR + 600,
-  exit: 104, exitAt: start + 7 * HOUR, reason: 'target', r: 1.95, ...more,
+  exitSignalAt: 0, exit: 104, exitAt: start + 7 * HOUR, reason: 'target', r: 1.95, ...more,
 })
 
 test('trade results in R', () => {
   assert.ok(Math.abs(tradeResult(trade(), 10) - 1.95) < 1e-9)
   assert.ok(Math.abs(tradeResult(trade({ side: 'short', exit: 98 }), 10) - 0.95) < 1e-9)
-  assert.ok(Math.abs(tradeResult(trade({ reason: 'unverified', exit: 0 }), 10) + 1.05) < 1e-9)
+  assert.ok(Math.abs(tradeResult(trade({ reason: 'unverified', exit: 0 }), 10) + 2.05) < 1e-9)
 })
 
 test('fills must come from a period after the signal', () => {
@@ -81,12 +81,12 @@ test('replay finds trades closed by hand and exits that were ignored', () => {
   })
   const exit = (rules: Strategy, more: Partial<Trade>) =>
     replay(rules, record(), [trade(more)], null, candles).filter((l) => l.signal === 'exit').map((l) => l.verdict)
-  assert.deepEqual(exit(withExit, { reason: 'signal', exitAt: start + 10 * HOUR + 600 }), ['matched'])
-  assert.deepEqual(exit(withExit, { reason: 'signal', exitAt: start + 7 * HOUR }), ['extra'])
-  assert.deepEqual(exit(withExit, { reason: 'signal', exitAt: start + 14 * HOUR }), ['missing'])
+  assert.deepEqual(exit(withExit, { reason: 'signal', exitSignalAt: start + 10 * HOUR + 20, exitAt: start + 10 * HOUR + 600 }), ['matched'])
+  assert.deepEqual(exit(withExit, { reason: 'signal', exitSignalAt: start + 7 * HOUR - 400, exitAt: start + 7 * HOUR }), ['extra'])
+  assert.deepEqual(exit(withExit, { reason: 'signal', exitSignalAt: start + 14 * HOUR - 400, exitAt: start + 14 * HOUR }), ['missing'])
   assert.deepEqual(exit(withExit, { reason: 'stop', exitAt: start + 14 * HOUR }), ['missing'])
   assert.deepEqual(exit(withExit, { reason: 'stop', exitAt: start + 8 * HOUR }), [])
-  assert.deepEqual(exit(strategy, { reason: 'signal', exitAt: start + 7 * HOUR }), ['extra'])
+  assert.deepEqual(exit(strategy, { reason: 'signal', exitSignalAt: start + 7 * HOUR - 400, exitAt: start + 7 * HOUR }), ['extra'])
 })
 
 test('replay refuses rules written for another market', () => {

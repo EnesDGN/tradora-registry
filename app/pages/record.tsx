@@ -69,6 +69,7 @@ export function RecordPage({ id }: { id: number }) {
           <h2>{t.terms}</h2>
           <dl className="terms">
             <dt>{t.cost}</dt><dd>{percent(terms.costBps / 100, lang, 2)}</dd>
+            <dt>{t.stopRange}</dt><dd>{terms.minStopBps === terms.maxStopBps ? percent(terms.minStopBps / 100, lang, 2) : `${percent(terms.minStopBps / 100, lang, 2)} – ${percent(terms.maxStopBps / 100, lang, 2)}`}</dd>
             <dt>{t.hold}</dt><dd>{duration(terms.maxHold, t.hours, t.daysUnit)}</dd>
             <dt>{t.ends}</dt><dd>{moment(terms.endsAt, lang)}</dd>
             <dt>{t.operator}</dt><dd><AddressLink address={record.operator} /></dd>

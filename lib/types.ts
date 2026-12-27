@@ -7,6 +7,9 @@ export interface Terms {
   rulesHash: string
   asset: string
   costBps: number
+  /** Tightest and widest stop any trade of this record may use. */
+  minStopBps: number
+  maxStopBps: number
   /** Seconds. */
   maxHold: number
   /** Unix seconds. */
@@ -58,6 +61,8 @@ export interface Trade {
   signalAt: number
   entry: number
   entryAt: number
+  /** Zero when the strategy never asked to leave. */
+  exitSignalAt: number
   exit: number
   exitAt: number
   reason: ExitReason

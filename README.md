@@ -13,8 +13,8 @@ result, and the entry stays even when the result is bad. This project does that 
 
 ## How a record works
 
-1. **Register.** The trader seals `sha256(salt ‖ rules)`, the market, the trading cost, the longest holding time and the
-   end date. None of them can change later.
+1. **Register.** The trader seals `sha256(salt ‖ rules)`, the market, the trading cost, the range of allowed stops, the
+   longest holding time and the end date. None of them can change later.
 2. **Signal.** The strategy engine calls `open` or `close`. It gives a direction, a stop distance and a target distance.
    It cannot give a price.
 3. **Fill.** The contract fills the trade at the first [Reflector](https://reflector.network) price whose whole
@@ -30,8 +30,8 @@ every rounding goes against the trader.
 ## Why it needs a contract
 
 A timestamped hash proves that a text existed. It does not prove what happened next. Here the contract itself does the
-part people cheat with: it picks the fill price, finds the stop, charges the cost, books an unchecked trade as a full
-loss and keeps abandoned tests on the profile. Other contracts can build on the result:
+part people cheat with: it picks the fill price, finds the stop, charges the cost, books an unchecked trade as twice the
+planned loss and keeps abandoned tests on the profile. Other contracts can build on the result:
 
 ```rust
 // contracts/example-gate: list a strategy only with enough evidence behind it
@@ -40,8 +40,9 @@ if !RegistryClient::new(&env, &registry).meets(&record_id, &criteria) {
 }
 ```
 
-`criteria` holds the minimum number of trades and days, the minimum average R, the largest drawdown and the number of
-unverified trades that is still acceptable.
+`criteria` holds the minimum number of trades and days, the minimum average R, the largest drawdown, the number of
+unverified trades that is still acceptable and a minimum t-statistic, which filters out records that owe everything to
+one lucky trade. A test that was given up never passes.
 
 ## Try it
 
@@ -60,8 +61,8 @@ The contract tests need Rust with the `wasm32v1-none` target:
 cargo test
 ```
 
-They compare the contract with a second, separately written calculation on random markets, and cover the ways to cheat
-that we could think of.
+They compare the contract with a second, separately written calculation on random markets, and play through the ways to
+cheat we know of: hiding a stop, staying silent, padding a record with flat trades, quitting while ahead, copying a hash.
 
 ## Run your own
 

@@ -11,7 +11,7 @@ const TOLERANCE_R = 0.0002
 export const firstBlindTick = (signalAt: number) => Math.ceil((signalAt + TICK) / TICK) * TICK
 
 export function tradeResult(t: Pick<Trade, 'side' | 'entry' | 'exit' | 'stopBps' | 'reason'>, costBps: number): number {
-  if (t.reason === 'unverified') return -(t.stopBps + costBps) / t.stopBps
+  if (t.reason === 'unverified') return -(2 * t.stopBps + costBps) / t.stopBps
   const move = ((t.side === 'long' ? t.exit - t.entry : t.entry - t.exit) / t.entry) * 10_000
   return (move - costBps) / t.stopBps
 }
@@ -26,6 +26,7 @@ export function checkArithmetic(record: Record, trades: Trade[]): string[] {
     if (Math.abs(r - t.r) > TOLERANCE_R) problems.push(`Trade ${t.no}: stored ${t.r}R, recalculated ${r.toFixed(4)}R`)
     if (t.reason !== 'unverified' && t.entryAt < firstBlindTick(t.signalAt))
       problems.push(`Trade ${t.no}: filled at a price from before the signal could not know it`)
+    if (t.stopBps < record.terms.minStopBps || t.stopBps > record.terms.maxStopBps) problems.push(`Trade ${t.no}: stop outside the registered range`)
     if (t.signalAt < record.registeredAt) problems.push(`Trade ${t.no}: signal is older than the registration`)
     total.trades += 1
     total.wins += r > 0 ? 1 : 0
@@ -79,7 +80,7 @@ export function replay(strategy: Strategy, record: Record, trades: Trade[], live
   candles.forEach((candle, i) => {
     const at = candle.time + step
     if (!entry[i] || at < record.registeredAt || at + GRACE > until) return
-    const want = entryAt(strategy.rules, candles, i)
+    const want = entryAt(strategy.rules, candles, i, record.terms)
     if (!want) return
     const sent = signals.find((s) => s.at >= at && s.at <= at + GRACE)
     if (sent && sent.side === want.side && close(sent.stopBps, want.stopBps) && close(sent.targetBps, want.targetBps)) {
@@ -92,20 +93,17 @@ export function replay(strategy: Strategy, record: Record, trades: Trade[], live
   for (const s of signals) if (!used.has(s.no)) lines.push({ at: s.at, side: s.side, signal: 'entry', verdict: 'extra', tradeNo: s.no })
 
   const exits = conditionSeries(strategy.rules, candles, 'exit')
-  const checkExit = (t: Trade | Position, sent: [number, number] | null, end: number) => {
+  const checkExit = (t: Trade | Position, end: number) => {
     const due = candles.findIndex((c, i) => exits[i] && c.time + step > t.signalAt)
     const at = due < 0 ? Infinity : candles[due].time + step
+    const sent = t.exitSignalAt
     const line = { side: t.side, signal: 'exit' as const, tradeNo: t.no }
-    if (sent && at <= sent[1] && at >= sent[0] - GRACE) lines.push({ ...line, at, verdict: 'matched' })
-    else if (at + GRACE < (sent ? sent[0] : end)) lines.push({ ...line, at, verdict: 'missing' })
-    else if (sent) lines.push({ ...line, at: sent[1], verdict: 'extra' })
+    if (sent && at <= sent && at >= sent - GRACE) lines.push({ ...line, at, verdict: 'matched' })
+    else if (at + GRACE < (sent || end)) lines.push({ ...line, at, verdict: 'missing' })
+    else if (sent) lines.push({ ...line, at: sent, verdict: 'extra' })
   }
-  for (const t of trades) {
-    // The ledger keeps the exit price time. The signal came one to two ticks earlier, or before the entry was filled.
-    const from = t.exitAt <= t.entryAt + TICK ? t.signalAt : t.exitAt - 2 * TICK
-    checkExit(t, t.reason === 'signal' ? [from, t.exitAt - TICK] : null, t.exitAt - 2 * TICK)
-  }
-  if (live) checkExit(live, live.exitSignalAt ? [live.exitSignalAt, live.exitSignalAt] : null, until)
+  for (const t of trades) checkExit(t, t.exitAt)
+  if (live) checkExit(live, until)
   return lines.sort((a, b) => a.at - b.at)
 }
 

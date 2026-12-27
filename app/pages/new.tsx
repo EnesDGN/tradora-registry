@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { makeRulesFile, rulesHash, type RulesFile } from '../../lib/rulesfile.ts'
-import type { Condition, Rules, Strategy } from '../../lib/rules.ts'
+import { stopRange, type Condition, type Rules, type Strategy } from '../../lib/rules.ts'
 import type { Side } from '../../lib/types.ts'
 import { explain } from '../explain.ts'
 import { useT } from '../i18n.ts'
@@ -79,7 +79,7 @@ export function NewPage() {
   const seal = async () => {
     const registry = await signedRegistry()
     const { result } = await registry.register(registry.signer!.address, {
-      rulesHash: hash, asset: market, costBps: 10, maxHold: +hold * 86_400, endsAt: Math.floor(Date.now() / 1000) + +days * 86_400,
+      rulesHash: hash, asset: market, costBps: 10, ...stopRange(rules, []), maxHold: +hold * 86_400, endsAt: Math.floor(Date.now() / 1000) + +days * 86_400,
     })
     setDone(result)
   }
