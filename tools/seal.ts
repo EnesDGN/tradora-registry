@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fetchCandles, TIMEFRAMES } from '../lib/market.ts'
 import type { Registry } from '../lib/registry.ts'
@@ -35,7 +35,8 @@ export async function seal(registry: Registry, strategy: Strategy, folder: strin
   mkdirSync(folder, { recursive: true })
   // Saved before sealing: a sealed hash without its file would be worthless.
   const pending = join(folder, `pending-${Date.now()}.json`)
-  writeFileSync(pending, JSON.stringify(file, null, 2), { mode: 0o600 })
+  writeFileSync(`${pending}.part`, JSON.stringify(file, null, 2), { mode: 0o600 })
+  renameSync(`${pending}.part`, pending)
   const { result: id, hash } = await registry.register(options.operator ?? registry.signer!.address, {
     rulesHash: await rulesHash(file),
     asset: strategy.market,
@@ -44,7 +45,8 @@ export async function seal(registry: Registry, strategy: Strategy, folder: strin
     maxHold: options.maxHold,
     endsAt: Math.floor(Date.now() / 1000) + options.days * 86_400,
   })
-  renameSync(pending, join(folder, `${id}.json`))
+  // Somebody who looked at the records in the meantime may have given the file its number already, see adopt.
+  if (existsSync(pending)) renameSync(pending, join(folder, `${id}.json`))
   return { id, hash, file }
 }
 
@@ -56,8 +58,13 @@ export const readKept = (path: string) => parseRulesFile(readFileSync(path, 'utf
  */
 export async function adopt(folder: string, records: { id: number; terms: { rulesHash: string } }[]) {
   for (const name of readdirSync(folder).filter((n) => /^pending-\d+\.json$/.test(n))) {
-    const hash = await rulesHash(readKept(join(folder, name)))
-    const found = records.find((r) => r.terms.rulesHash === hash)
-    if (found) renameSync(join(folder, name), join(folder, `${found.id}.json`))
+    try {
+      const hash = await rulesHash(readKept(join(folder, name)))
+      const found = records.find((r) => r.terms.rulesHash === hash)
+      if (found) renameSync(join(folder, name), join(folder, `${found.id}.json`))
+    } catch (error) {
+      // Damaged, or renamed by another request a moment ago. One file must not stop the records of everybody else.
+      if (existsSync(join(folder, name))) console.error(`${name} can't be read:`, error instanceof Error ? error.message : error)
+    }
   }
 }

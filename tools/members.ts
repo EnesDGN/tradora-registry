@@ -165,17 +165,24 @@ export class Members {
   }
 
   /**
-   * Deletes everything kept here about a member. The ledger cannot forget, but nothing on it leads back to a person:
-   * the address can only be worked out with the seed and the member's identifier.
+   * Deletes everything kept here about a member, without asking the ledger: it has to work while Stellar is down. The
+   * ledger cannot forget, but nothing on it leads back to a person: the address can only be worked out with the seed
+   * and the member's identifier.
    */
   forget(member: string) {
     return this.inTurn(async () => {
       const mine = ownerOf(this.settings.seed, member).publicKey()
-      const ids = await this.reader.recordsOf(mine)
-      for (const id of ids) if (existsSync(this.path(id))) unlinkSync(this.path(id))
-      for (const name of readdirSync(this.settings.folder))
-        if (name.startsWith('pending-') && readKept(join(this.settings.folder, name)).ref?.owner === mine) unlinkSync(join(this.settings.folder, name))
-      return { deleted: ids.length }
+      const files = readdirSync(this.settings.folder).filter((name) => name.endsWith('.json') && ownerIn(join(this.settings.folder, name)) === mine)
+      for (const name of files) unlinkSync(join(this.settings.folder, name))
+      return { deleted: files.length }
     })
+  }
+}
+
+function ownerIn(path: string): string | undefined {
+  try {
+    return readKept(path).ref?.owner
+  } catch {
+    return undefined
   }
 }
