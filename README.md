@@ -1,0 +1,95 @@
+# Tradora Registry
+
+A public register for trading strategies on Stellar. The rules are sealed **before** the first trade, and a Soroban
+contract keeps the score.
+
+Anyone can show a good backtest or a good month. The bad months, the edited rules and the abandoned accounts stay out of
+sight. Medicine had the same problem and solved it with trial registries: you say what you will test before you know the
+result, and the entry stays even when the result is bad. This project does that for trading strategies.
+
+- **Status:** working on the Stellar **test network**. Not on mainnet, not audited.
+- **No money:** every trade is a paper trade. The contract holds no funds, has no admin and cannot be upgraded.
+- **Not advice:** a record shows what a set of rules did in one stretch of time, nothing about the future.
+
+## How a record works
+
+1. **Register.** The trader seals `sha256(salt ‖ rules)`, the market, the trading cost, the longest holding time and the
+   end date. None of them can change later.
+2. **Signal.** The strategy engine calls `open` or `close`. It gives a direction, a stop distance and a target distance.
+   It cannot give a price.
+3. **Fill.** The contract fills the trade at the first [Reflector](https://reflector.network) price whose whole
+   five-minute period starts after the signal. Nobody can know that price when the signal is sent.
+4. **Advance.** `advance` walks through every oracle price since the entry, oldest first, and applies stop, target, exit
+   signal and time limit. Anyone may call it, so a trader cannot hide a loss by staying silent.
+5. **Reveal.** When the owner publishes the rules, the contract accepts only the exact text behind the hash. From then
+   on anyone can replay the rules on public candles and see every signal that was skipped or made up.
+
+Results are kept in **R**: the profit or loss divided by the amount risked on the trade. Costs are always included and
+every rounding goes against the trader.
+
+## Why it needs a contract
+
+A timestamped hash proves that a text existed. It does not prove what happened next. Here the contract itself does the
+part people cheat with: it picks the fill price, finds the stop, charges the cost, books an unchecked trade as a full
+loss and keeps abandoned tests on the profile. Other contracts can build on the result:
+
+```rust
+// contracts/example-gate: list a strategy only with enough evidence behind it
+if !RegistryClient::new(&env, &registry).meets(&record_id, &criteria) {
+    return Err(Error::NotEnoughEvidence);
+}
+```
+
+`criteria` holds the minimum number of trades and days, the minimum average R, the largest drawdown and the number of
+unverified trades that is still acceptable.
+
+## Try it
+
+You need Node 22.18 or newer.
+
+```bash
+npm install
+npm run dev      # the web app; it makes a free testnet wallet in your browser
+npm run audit    # recalculates every result of every record from the ledger, without a key
+npm test         # rule evaluator, replay and arithmetic
+```
+
+The contract tests need Rust with the `wasm32v1-none` target:
+
+```bash
+cargo test
+```
+
+They compare the contract with a second, separately written calculation on random markets, and cover the ways to cheat
+that we could think of.
+
+## Run your own
+
+| Tool | What it does | Key |
+|---|---|---|
+| `node tools/register.ts strategies/btc-1h-rsi-dip.json rules` | Registers a strategy and keeps its rules file | `OWNER_SECRET` |
+| `node tools/runner.ts rules --watch` | Runs the rules on every new candle and sends the signals | `OPERATOR_SECRET` |
+| `node tools/keeper.ts --watch` | Checks waiting prices for every running record, whoever owns it | `KEEPER_SECRET` |
+| `node tools/audit.ts [record]` | Checks the ledger from the outside | none |
+
+Keys are read from the environment, are for the test network and are never printed. The key that signs signals can be
+different from the key that owns the record, so the owner key never has to sit on a server.
+
+## Layout
+
+```
+contracts/registry       the registry
+contracts/example-gate   a small contract that relies on it
+lib                      TypeScript client, rule evaluator, replay and checks
+tools                    register, runner, keeper, audit
+app                      the web app (English and Turkish)
+strategies               example strategies
+docs/trust.md            what the registry guarantees, and what it does not
+```
+
+The rule format is the one [Tradora](https://www.tradora.app) uses for its backtests. This repository covers a part of
+it (RSI, EMA, SMA, candle prices, N-candle highs and lows) and refuses any rule it cannot run.
+
+## Licence
+
+Apache-2.0

@@ -9,7 +9,7 @@ export const inR = (r: number, lang: Lang, digits = 2) =>
   `${r > 0 ? '+' : r < 0 ? '−' : ''}${Math.abs(r).toLocaleString(locale(lang), { minimumFractionDigits: digits, maximumFractionDigits: digits })}R`
 export const percent = (value: number, lang: Lang, digits = 1) => {
   const text = value.toLocaleString(locale(lang), { maximumFractionDigits: digits })
-  return lang === 'tr' ? `% ${text}` : `${text} %`
+  return lang === 'tr' ? `%${text}` : `${text}%`
 }
 export const money = (value: number, lang: Lang) => {
   const digits = value >= 1000 ? 0 : value >= 10 ? 2 : 4

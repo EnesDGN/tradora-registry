@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { makeRulesFile, rulesHash, type RulesFile } from '../../lib/rulesfile.ts'
-import type { Condition, Strategy } from '../../lib/rules.ts'
+import type { Condition, Rules, Strategy } from '../../lib/rules.ts'
 import type { Side } from '../../lib/types.ts'
+import { explain } from '../explain.ts'
 import { useT } from '../i18n.ts'
 import { Field } from '../parts.tsx'
 import { signedRegistry } from '../wallet.ts'
-import { Action } from './record.tsx'
+import { Action, RuleRows } from './record.tsx'
 
 type Template = 'rsi' | 'ema' | 'breakout'
 const MARKETS = ['BTC', 'ETH', 'SOL', 'XRP', 'ADA', 'AVAX', 'DOT', 'LINK', 'ATOM', 'XLM', 'UNI']
@@ -43,7 +44,11 @@ export function NewPage() {
 
   const inRange = (v: string) => +v >= 0.2 && +v <= 50
   const valid = inRange(stop) && inRange(target)
-  const description = `${t.describe[template](market, timeframe, t[side])} ${t.describe.exits(+stop || 0, +target || 0)}`
+  const rules: Rules = {
+    side, entry_logic: 'AND', entry_conditions: [entry(template, side)], exit_conditions: [],
+    stop_loss: { type: 'percent', value: +stop || 0 }, take_profit: { type: 'percent', value: +target || 0 },
+  }
+  const rows = explain({ market, timeframe, rules }, t, lang)
 
   // Any change makes a new file with a new salt, so the saved file and the hash can never drift apart.
   useEffect(() => {
@@ -51,13 +56,7 @@ export function NewPage() {
     setHash('')
     setFile(undefined)
     if (!valid) return
-    const strategy: Strategy = {
-      market, timeframe, candles: 'hyperliquid', description,
-      rules: {
-        side, entry_logic: 'AND', entry_conditions: [entry(template, side)], exit_conditions: [],
-        stop_loss: { type: 'percent', value: +stop }, take_profit: { type: 'percent', value: +target },
-      },
-    }
+    const strategy: Strategy = { market, timeframe, candles: 'hyperliquid', description: rows.map(([label, text]) => `${label}: ${text}`).join('. '), rules }
     const next = makeRulesFile(strategy)
     let current = true
     rulesHash(next).then((h) => {
@@ -99,7 +98,7 @@ export function NewPage() {
           </div>
           <div className="form-grid">
             <Field label={t.market}><select value={market} onChange={(e) => setMarket(e.target.value)}>{MARKETS.map((m) => <option key={m}>{m}</option>)}</select></Field>
-            <Field label={t.timeframe}><select value={timeframe} onChange={(e) => setTimeframe(e.target.value)}>{['5m', '15m', '1h', '4h', '1d'].map((m) => <option key={m}>{m}</option>)}</select></Field>
+            <Field label={t.timeframe}><select value={timeframe} onChange={(e) => setTimeframe(e.target.value)}>{['5m', '15m', '1h', '4h', '1d'].map((m) => <option key={m} value={m}>{t.candle[m]}</option>)}</select></Field>
             <Field label={t.direction}><select value={side} onChange={(e) => setSide(e.target.value as Side)}><option value="long">{t.long}</option><option value="short">{t.short}</option></select></Field>
             <Field label={`${t.stop} (%)`}><input inputMode="decimal" value={stop} onChange={(e) => setStop(e.target.value.replace(',', '.'))} /></Field>
             <Field label={`${t.target} (%)`}><input inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value.replace(',', '.'))} /></Field>
@@ -110,7 +109,7 @@ export function NewPage() {
         </fieldset>
         <div className="panel seal">
           <h2>{t.yourRules}</h2>
-          <p className="rules-text">{description}</p>
+          <RuleRows rows={rows} />
           <p className="num hash">{hash || '…'}</p>
           {done === undefined ? (
             <>

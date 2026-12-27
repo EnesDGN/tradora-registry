@@ -15,6 +15,9 @@ function useWidth() {
   return [ref, width] as const
 }
 
+/** Shortest stretch after registration that a chart shows, in seconds. */
+export const YOUNG = 4 * 3600
+
 const path = (points: [number, number][]) => points.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join('')
 
 /** Market price with the moment of registration as a hard line. What lies before it is hatched out. */
@@ -28,7 +31,8 @@ export function PriceChart(props: { record: Record; trades: Trade[]; live: Posit
   const bottom = 24
   const top = 30
   const from = candles[0].time
-  const to = Math.max(candles[candles.length - 1].time, live?.cursor ?? 0)
+  // A young record gets empty room on the right: that is where its results will come.
+  const to = Math.max(candles[candles.length - 1].time, live?.cursor ?? 0, record.finishedAt || record.registeredAt + YOUNG)
   const lows = candles.map((c) => c.close)
   let [low, high] = [Math.min(...lows), Math.max(...lows)]
   const pad = (high - low) * 0.08 || high * 0.001
@@ -37,6 +41,7 @@ export function PriceChart(props: { record: Record; trades: Trade[]; live: Posit
   const x = (time: number) => ((time - from) / (to - from)) * (width - right)
   const y = (price: number) => top + (1 - (price - low) / (high - low)) * (height - top - bottom)
   const line = candles.map((c): [number, number] => [x(c.time), y(c.close)])
+  const newest = candles[candles.length - 1]
   const start = Math.max(0, x(record.registeredAt))
   const inside = (time: number) => time >= from
   const ticks = [0.12, 0.5, 0.88].map((f) => low + (high - low) * f)
@@ -72,6 +77,7 @@ export function PriceChart(props: { record: Record; trades: Trade[]; live: Posit
               <circle cx={x(tr.exitAt)} cy={y(tr.exit)} r="3.5" fill={tr.r > 0 ? 'var(--pos)' : 'var(--neg)'} />
             </g>
           ))}
+          {!record.finishedAt && <circle cx={x(newest.time)} cy={y(newest.close)} r="3" fill="var(--ink)" />}
           {live && live.phase !== 'opening' && (
             <g>
               <line x1={x(live.entryAt)} x2={width - right} y1={y(live.entry)} y2={y(live.entry)} stroke="var(--pos)" strokeDasharray="3 4" />

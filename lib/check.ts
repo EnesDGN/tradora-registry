@@ -47,9 +47,10 @@ export interface ReplayLine {
   /** Close of the candle that gave the signal, unix seconds. */
   at: number
   side: Side
+  signal: 'entry' | 'exit'
   /**
    * matched: the rules gave this signal and it was sent.
-   * missing: the rules gave a signal while no trade was live, and nothing was sent.
+   * missing: the rules gave a signal and nothing was sent. For entries only while no trade was live.
    * extra: a signal was sent that the rules did not give.
    */
   verdict: 'matched' | 'missing' | 'extra'
@@ -62,8 +63,10 @@ const GRACE = 600
 /**
  * Runs the published rules again on public candles and compares them with the signals on the ledger.
  * This answers the question a hash alone cannot: did the trader follow the registered rules, or pick and choose?
+ * Exits count as much as entries: closing losers by hand would make any strategy look good.
  */
 export function replay(strategy: Strategy, record: Record, trades: Trade[], live: Position | null, candles: Candle[]): ReplayLine[] {
+  if (strategy.market !== record.terms.asset) throw new Error(`The rules are for ${strategy.market}, the record is for ${record.terms.asset}`)
   const step = TIMEFRAMES[strategy.timeframe]
   const signals = [...trades, ...(live ? [live] : [])].map((t) => ({ no: t.no, side: t.side, at: t.signalAt, stopBps: t.stopBps, targetBps: t.targetBps }))
   const busy = trades.map((t) => [t.signalAt, t.exitAt + 2 * TICK + GRACE])
@@ -81,12 +84,28 @@ export function replay(strategy: Strategy, record: Record, trades: Trade[], live
     const sent = signals.find((s) => s.at >= at && s.at <= at + GRACE)
     if (sent && sent.side === want.side && close(sent.stopBps, want.stopBps) && close(sent.targetBps, want.targetBps)) {
       used.add(sent.no)
-      lines.push({ at, side: want.side, verdict: 'matched', tradeNo: sent.no })
+      lines.push({ at, side: want.side, signal: 'entry', verdict: 'matched', tradeNo: sent.no })
     } else if (!sent && !busy.some(([from, to]) => at >= from && at < to)) {
-      lines.push({ at, side: want.side, verdict: 'missing' })
+      lines.push({ at, side: want.side, signal: 'entry', verdict: 'missing' })
     }
   })
-  for (const s of signals) if (!used.has(s.no)) lines.push({ at: s.at, side: s.side, verdict: 'extra', tradeNo: s.no })
+  for (const s of signals) if (!used.has(s.no)) lines.push({ at: s.at, side: s.side, signal: 'entry', verdict: 'extra', tradeNo: s.no })
+
+  const exits = conditionSeries(strategy.rules, candles, 'exit')
+  const checkExit = (t: Trade | Position, sent: [number, number] | null, end: number) => {
+    const due = candles.findIndex((c, i) => exits[i] && c.time + step > t.signalAt)
+    const at = due < 0 ? Infinity : candles[due].time + step
+    const line = { side: t.side, signal: 'exit' as const, tradeNo: t.no }
+    if (sent && at <= sent[1] && at >= sent[0] - GRACE) lines.push({ ...line, at, verdict: 'matched' })
+    else if (at + GRACE < (sent ? sent[0] : end)) lines.push({ ...line, at, verdict: 'missing' })
+    else if (sent) lines.push({ ...line, at: sent[1], verdict: 'extra' })
+  }
+  for (const t of trades) {
+    // The ledger keeps the exit price time. The signal came one to two ticks earlier, or before the entry was filled.
+    const from = t.exitAt <= t.entryAt + TICK ? t.signalAt : t.exitAt - 2 * TICK
+    checkExit(t, t.reason === 'signal' ? [from, t.exitAt - TICK] : null, t.exitAt - 2 * TICK)
+  }
+  if (live) checkExit(live, live.exitSignalAt ? [live.exitSignalAt, live.exitSignalAt] : null, until)
   return lines.sort((a, b) => a.at - b.at)
 }
 

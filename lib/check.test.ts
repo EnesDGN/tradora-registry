@@ -71,6 +71,28 @@ test('replay finds signals that were skipped and signals that were made up', () 
   assert.equal(lines[1].at, start + 13 * HOUR)
 })
 
+test('replay finds trades closed by hand and exits that were ignored', () => {
+  const low = { left_operand: { type: 'PRICE', field: 'close' }, operator: 'less_than', right_operand: { type: 'CONSTANT', value: 90 } } as const
+  const withExit: Strategy = { ...strategy, rules: { ...strategy.rules, exit_conditions: [low] } }
+  // Entry when candle 4 closes at hour 5, exit rule true when candle 9 closes at hour 10.
+  const candles: Candle[] = Array.from({ length: 40 }, (_, i) => {
+    const close = i === 4 ? 120 : i === 9 ? 80 : 100
+    return { time: start + i * HOUR, open: 100, high: 120, low: 80, close }
+  })
+  const exit = (rules: Strategy, more: Partial<Trade>) =>
+    replay(rules, record(), [trade(more)], null, candles).filter((l) => l.signal === 'exit').map((l) => l.verdict)
+  assert.deepEqual(exit(withExit, { reason: 'signal', exitAt: start + 10 * HOUR + 600 }), ['matched'])
+  assert.deepEqual(exit(withExit, { reason: 'signal', exitAt: start + 7 * HOUR }), ['extra'])
+  assert.deepEqual(exit(withExit, { reason: 'signal', exitAt: start + 14 * HOUR }), ['missing'])
+  assert.deepEqual(exit(withExit, { reason: 'stop', exitAt: start + 14 * HOUR }), ['missing'])
+  assert.deepEqual(exit(withExit, { reason: 'stop', exitAt: start + 8 * HOUR }), [])
+  assert.deepEqual(exit(strategy, { reason: 'signal', exitAt: start + 7 * HOUR }), ['extra'])
+})
+
+test('replay refuses rules written for another market', () => {
+  assert.throws(() => replay({ ...strategy, market: 'ETH' }, record(), [], null, []), /for ETH/)
+})
+
 test('the rules file round-trips and any edit changes the hash', async () => {
   const file = makeRulesFile(strategy)
   const again = parseRulesFile(JSON.stringify(file))

@@ -37,6 +37,7 @@ for (const record of records) {
       const lines = replay(strategy, record, trades, live, await fetchCandles(strategy.market, strategy.timeframe, record.registeredAt - warmup))
       const count = (v: string) => lines.filter((l) => l.verdict === v).length
       console.log(`   replay of the published rules: ${count('matched')} matched, ${count('missing')} missing, ${count('extra')} extra`)
+      for (const l of lines) if (l.verdict !== 'matched') console.log(`   DEVIATION ${l.verdict} ${l.signal} at ${stamp(l.at)}`)
     } catch (error) {
       console.log(`   replay not possible: ${(error as Error).message}`)
     }

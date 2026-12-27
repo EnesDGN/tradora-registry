@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { checkArithmetic, replay, tradeResult, type ReplayLine } from '../../lib/check.ts'
 import { MAX_TICKS, TESTNET, TICK } from '../../lib/config.ts'
 import { fetchCandles, TIMEFRAMES } from '../../lib/market.ts'
@@ -8,6 +8,7 @@ import type { Position, Record } from '../../lib/types.ts'
 import { CurveChart, PriceChart } from '../chart.tsx'
 import { loadRecord, reader, useLoad, type RecordView } from '../data.ts'
 import { day, duration, inR, moment, money, percent, short } from '../format.ts'
+import { explain } from '../explain.ts'
 import { useT } from '../i18n.ts'
 import { AddressLink, Amount, Field, Pending, StatusTag } from '../parts.tsx'
 import { signedRegistry, walletAddress } from '../wallet.ts'
@@ -152,6 +153,7 @@ function Operator({ record, live, reload }: { record: Record; live: Position | n
 interface CheckResult {
   math: string[]
   hash?: boolean
+  wrongMarket?: string
   lines?: ReplayLine[]
   replayError?: string
 }
@@ -167,8 +169,9 @@ function Checks({ view }: { view: RecordView }) {
       out.hash = (await rulesHash(rules)) === record.terms.rulesHash
       try {
         const strategy = readStrategy(rules.text)
+        if (strategy.market !== record.terms.asset) out.wrongMarket = strategy.market
         const from = record.registeredAt - 500 * TIMEFRAMES[strategy.timeframe]
-        out.lines = replay(strategy, record, trades, live, await fetchCandles(strategy.market, strategy.timeframe, from))
+        if (!out.wrongMarket) out.lines = replay(strategy, record, trades, live, await fetchCandles(strategy.market, strategy.timeframe, from))
       } catch (error) {
         out.replayError = (error as Error).message
       }
@@ -186,9 +189,9 @@ function Checks({ view }: { view: RecordView }) {
           {result.hash === undefined ? <Check title={t.rulesPrivate} text={t.rulesPrivateText} /> : (
             <>
               <Check good={result.hash} title={t.verifyHash} text={result.hash ? t.verifyHashOk : t.verifyHashBad} />
-              {result.lines ? (
+              {result.wrongMarket ? <Check good={false} title={t.verifyReplay} text={t.wrongMarket(result.wrongMarket, record.terms.asset)} /> : result.lines ? (
                 <Check good={clean} title={t.verifyReplay} text={result.lines.length ? t.replayResult(count('matched'), count('missing'), count('extra')) : t.replayNone}>
-                  {!clean && <ul className="plain">{result.lines.filter((l) => l.verdict !== 'matched').slice(0, 12).map((l) => <li key={l.at + l.verdict}>{moment(l.at, lang)}, {t[l.side]}: {l.verdict}</li>)}</ul>}
+                  {!clean && <ul className="plain">{result.lines.flatMap((l) => l.verdict === 'matched' ? [] : [<li key={`${l.at}${l.signal}`}>{moment(l.at, lang)}: {t.replayWord[l.verdict][l.signal]}</li>]).slice(0, 12)}</ul>}
                 </Check>
               ) : <Check title={t.replayFailed} text={result.replayError ?? ''} />}
             </>
@@ -243,7 +246,7 @@ function TradeTable({ view: { trades } }: { view: RecordView }) {
 }
 
 function RulesPanel({ record, mine, reload }: { record: Record; mine: boolean; reload: () => void }) {
-  const { t } = useT()
+  const { t, lang } = useT()
   const rules = useLoad(() => reader.rules(record.id), [record.id, record.revealed])
   const [match, setMatch] = useState<boolean>()
   const [file, setFile] = useState<{ salt: string; text: string }>()
@@ -257,16 +260,16 @@ function RulesPanel({ record, mine, reload }: { record: Record; mine: boolean; r
       setMatch(false)
     }
   }
-  let description = ''
+  let rows: [string, string][] = []
   try {
-    if (rules.data) description = readStrategy(rules.data.text).description
+    if (rules.data) rows = explain(readStrategy(rules.data.text), t, lang)
   } catch {
-    description = rules.data!.text
+    // Not in the known format: the raw text below is all there is to show.
   }
   return (
     <div className="panel">
       <h2>{t.rulesTitle}</h2>
-      {rules.data ? <p className="rules-text">{description}</p> : (
+      {rules.data ? (rows.length ? <RuleRows rows={rows} /> : <p className="num hash">{rules.data.text}</p>) : (
         <>
           <p><b>{t.rulesPrivate}.</b> {t.rulesPrivateText}</p>
           <label className="file">{t.haveFile}<input type="file" accept="application/json,.json" onChange={(e) => choose(e.target.files?.[0])} /></label>
@@ -279,6 +282,10 @@ function RulesPanel({ record, mine, reload }: { record: Record; mine: boolean; r
       <p className="dim small"><a href={`${TESTNET.explorer}/contract/${TESTNET.registry}`} target="_blank" rel="noreferrer">{t.source}</a></p>
     </div>
   )
+}
+
+export function RuleRows({ rows }: { rows: [string, string][] }) {
+  return <dl className="terms rules">{rows.map(([label, text]) => <Fragment key={label}><dt>{label}</dt><dd>{text}</dd></Fragment>)}</dl>
 }
 
 export function Action(props: { label: string; run: () => Promise<unknown>; busy?: string; hint?: string; quiet?: boolean; disabled?: boolean }) {

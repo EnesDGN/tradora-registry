@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { fetchCandles, type Candle } from '../lib/market.ts'
 import { Registry } from '../lib/registry.ts'
+import { YOUNG } from './chart.tsx'
 import type { Position, Record, Trade } from '../lib/types.ts'
 
 export const reader = new Registry()
@@ -46,7 +47,7 @@ export async function loadRecord(id: number): Promise<RecordView> {
   const now = Date.now() / 1000
   const end = record.finishedAt || now
   // The part before registration takes about a quarter of the chart.
-  const span = Math.max(end - record.registeredAt, 6 * 3600)
+  const span = Math.max(end - record.registeredAt, YOUNG)
   const from = record.registeredAt - span / 3
   const hours = (end - from) / 3600
   const step = hours < 40 ? '5m' : hours < 140 ? '15m' : hours < 1200 ? '1h' : '1d'
