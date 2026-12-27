@@ -9,7 +9,7 @@ import { keep } from '../lib/keep.ts'
 import { fetchCandles, TIMEFRAMES } from '../lib/market.ts'
 import { parseRulesFile, readStrategy, rulesHash } from '../lib/rulesfile.ts'
 import { conditionSeries, entryAt } from '../lib/rules.ts'
-import { reason, registryFromEnv, stamp } from './env.ts'
+import { reason, registryFromEnv, retry, stamp } from './env.ts'
 
 const [folder] = process.argv.slice(2).filter((a) => !a.startsWith('--'))
 if (!folder) throw new Error('Give the folder that holds the rules files')
@@ -54,7 +54,7 @@ async function step(id: number, path: string) {
 do {
   for (const name of readdirSync(folder).filter((n) => /^\d+\.json$/.test(n))) {
     const id = Number(name.replace('.json', ''))
-    await step(id, join(folder, name)).catch((error) => console.error(stamp(), `record ${id}: ${reason(error)}`))
+    await retry(() => step(id, join(folder, name))).catch((error) => console.error(stamp(), `record ${id}: ${reason(error)}`))
   }
   // Wakes up shortly after every five-minute mark: that is when candles and oracle prices change.
   if (watch) await new Promise((next) => setTimeout(next, 300_000 - (Date.now() % 300_000) + 20_000))

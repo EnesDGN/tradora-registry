@@ -3,7 +3,7 @@
  *   KEEPER_SECRET=S... node tools/keeper.ts [--watch]
  */
 import { keep } from '../lib/keep.ts'
-import { reason, registryFromEnv, stamp } from './env.ts'
+import { reason, registryFromEnv, retry, stamp } from './env.ts'
 
 const registry = registryFromEnv('KEEPER_SECRET')
 const watch = process.argv.includes('--watch')
@@ -17,14 +17,14 @@ do {
     await registry.renew().then(() => (renewed = Date.now()), (error) => console.error(stamp(), `renew: ${reason(error)}`))
   }
   // A network error must not end a keeper that is left running for days.
-  const records = await registry.allRecords().catch((error) => {
+  const records = await retry(() => registry.allRecords()).catch((error) => {
     if (!watch) throw error
     console.error(stamp(), reason(error))
     return []
   })
   for (const record of records) {
     try {
-      const done = await keep(registry, record)
+      const done = await retry(() => keep(registry, record))
       if (done) console.log(stamp(), `record ${done.id}`, done.finished ? 'finished' : done.closed ? 'trade closed' : `${done.waiting} prices waiting`, done.hash)
     } catch (error) {
       console.error(stamp(), `record ${record.id}: ${reason(error)}`)
