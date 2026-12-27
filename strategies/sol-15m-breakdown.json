@@ -1,0 +1,33 @@
+{
+  "market": "SOL",
+  "timeframe": "15m",
+  "candles": "hyperliquid",
+  "description": "SOL, 15m candles. Short when a candle closes below the low of the last 20 candles. Stop 2 ATR, target 2 times the stop.",
+  "rules": {
+    "side": "short",
+    "entry_logic": "AND",
+    "entry_conditions": [
+      {
+        "left_operand": {
+          "type": "PRICE",
+          "field": "close"
+        },
+        "operator": "crosses_below",
+        "right_operand": {
+          "type": "STRUCTURE_SIGNAL",
+          "name": "lowest_low",
+          "period": 20
+        }
+      }
+    ],
+    "exit_conditions": [],
+    "stop_loss": {
+      "type": "atr",
+      "value": 2
+    },
+    "take_profit": {
+      "type": "rr_ratio",
+      "value": 2
+    }
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "market": "ETH",
+  "timeframe": "5m",
+  "candles": "hyperliquid",
+  "description": "ETH, 5m candles. Long when RSI(14) is below 35 at the close. Exit when RSI(14) is above 55. Stop 0.6 %, target 1.2 %.",
+  "rules": {
+    "side": "long",
+    "entry_logic": "AND",
+    "entry_conditions": [
+      {
+        "left_operand": {
+          "type": "INDICATOR",
+          "name": "RSI",
+          "period": 14
+        },
+        "operator": "less_than",
+        "right_operand": {
+          "type": "CONSTANT",
+          "value": 35
+        }
+      }
+    ],
+    "exit_conditions": [
+      {
+        "left_operand": {
+          "type": "INDICATOR",
+          "name": "RSI",
+          "period": 14
+        },
+        "operator": "greater_than",
+        "right_operand": {
+          "type": "CONSTANT",
+          "value": 55
+        }
+      }
+    ],
+    "stop_loss": {
+      "type": "percent",
+      "value": 0.6
+    },
+    "take_profit": {
+      "type": "percent",
+      "value": 1.2
+    }
+  }
+}

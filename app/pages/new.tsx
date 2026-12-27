@@ -1,0 +1,127 @@
+import { useEffect, useState } from 'react'
+import { makeRulesFile, rulesHash, type RulesFile } from '../../lib/rulesfile.ts'
+import type { Condition, Strategy } from '../../lib/rules.ts'
+import type { Side } from '../../lib/types.ts'
+import { useT } from '../i18n.ts'
+import { Field } from '../parts.tsx'
+import { signedRegistry } from '../wallet.ts'
+import { Action } from './record.tsx'
+
+type Template = 'rsi' | 'ema' | 'breakout'
+const MARKETS = ['BTC', 'ETH', 'SOL', 'XRP', 'ADA', 'AVAX', 'DOT', 'LINK', 'ATOM', 'XLM', 'UNI']
+
+const rsi = (period: number) => ({ type: 'INDICATOR', name: 'RSI', period }) as const
+const ema = (period: number) => ({ type: 'INDICATOR', name: 'EMA', period }) as const
+const close = { type: 'PRICE', field: 'close' } as const
+
+function entry(template: Template, side: Side): Condition {
+  const long = side === 'long'
+  switch (template) {
+    case 'rsi':
+      return { left_operand: rsi(14), operator: long ? 'less_than' : 'greater_than', right_operand: { type: 'CONSTANT', value: long ? 30 : 70 } }
+    case 'ema':
+      return { left_operand: ema(9), operator: long ? 'crosses_above' : 'crosses_below', right_operand: ema(21) }
+    case 'breakout':
+      return { left_operand: close, operator: long ? 'crosses_above' : 'crosses_below', right_operand: { type: 'STRUCTURE_SIGNAL', name: long ? 'highest_high' : 'lowest_low', period: 20 } }
+  }
+}
+
+export function NewPage() {
+  const { t, lang } = useT()
+  const [template, setTemplate] = useState<Template>('rsi')
+  const [market, setMarket] = useState('BTC')
+  const [timeframe, setTimeframe] = useState('1h')
+  const [side, setSide] = useState<Side>('long')
+  const [stop, setStop] = useState('2')
+  const [target, setTarget] = useState('4')
+  const [hold, setHold] = useState('2')
+  const [days, setDays] = useState('30')
+  const [file, setFile] = useState<RulesFile>()
+  const [hash, setHash] = useState('')
+  const [saved, setSaved] = useState(false)
+  const [done, setDone] = useState<number>()
+
+  const inRange = (v: string) => +v >= 0.2 && +v <= 50
+  const valid = inRange(stop) && inRange(target)
+  const description = `${t.describe[template](market, timeframe, t[side])} ${t.describe.exits(+stop || 0, +target || 0)}`
+
+  // Any change makes a new file with a new salt, so the saved file and the hash can never drift apart.
+  useEffect(() => {
+    setSaved(false)
+    setHash('')
+    setFile(undefined)
+    if (!valid) return
+    const strategy: Strategy = {
+      market, timeframe, candles: 'hyperliquid', description,
+      rules: {
+        side, entry_logic: 'AND', entry_conditions: [entry(template, side)], exit_conditions: [],
+        stop_loss: { type: 'percent', value: +stop }, take_profit: { type: 'percent', value: +target },
+      },
+    }
+    const next = makeRulesFile(strategy)
+    let current = true
+    rulesHash(next).then((h) => {
+      if (!current) return
+      setFile(next)
+      setHash(h)
+    })
+    return () => { current = false }
+  }, [template, market, timeframe, side, stop, target, lang])
+
+  const save = () => {
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' }))
+    link.download = `tradora-rules-${market.toLowerCase()}-${hash.slice(0, 8)}.json`
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+    setSaved(true)
+  }
+
+  const seal = async () => {
+    const registry = await signedRegistry()
+    const { result } = await registry.register(registry.signer!.address, {
+      rulesHash: hash, asset: market, costBps: 10, maxHold: +hold * 86_400, endsAt: Math.floor(Date.now() / 1000) + +days * 86_400,
+    })
+    setDone(result)
+  }
+
+  return (
+    <section className="wrap page">
+      <a className="back" href="#/">{t.back}</a>
+      <h1>{t.newTitle}</h1>
+      <p className="lead">{t.newText}</p>
+      <div className="new">
+        <fieldset disabled={done !== undefined}>
+          <div className="choices" role="radiogroup" aria-label={t.startFrom}>
+            {(['rsi', 'ema', 'breakout'] as Template[]).map((name) => (
+              <button key={name} type="button" role="radio" aria-checked={template === name} onClick={() => setTemplate(name)}>{t.template[name]}</button>
+            ))}
+          </div>
+          <div className="form-grid">
+            <Field label={t.market}><select value={market} onChange={(e) => setMarket(e.target.value)}>{MARKETS.map((m) => <option key={m}>{m}</option>)}</select></Field>
+            <Field label={t.timeframe}><select value={timeframe} onChange={(e) => setTimeframe(e.target.value)}>{['5m', '15m', '1h', '4h', '1d'].map((m) => <option key={m}>{m}</option>)}</select></Field>
+            <Field label={t.direction}><select value={side} onChange={(e) => setSide(e.target.value as Side)}><option value="long">{t.long}</option><option value="short">{t.short}</option></select></Field>
+            <Field label={`${t.stop} (%)`}><input inputMode="decimal" value={stop} onChange={(e) => setStop(e.target.value.replace(',', '.'))} /></Field>
+            <Field label={`${t.target} (%)`}><input inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value.replace(',', '.'))} /></Field>
+            <Field label={t.hold}><select value={hold} onChange={(e) => setHold(e.target.value)}>{['1', '2', '5', '10', '30'].map((d) => <option key={d} value={d}>{d} {t.daysUnit}</option>)}</select></Field>
+            <Field label={t.days}><select value={days} onChange={(e) => setDays(e.target.value)}>{['7', '30', '60', '90', '180'].map((d) => <option key={d} value={d}>{d} {t.daysUnit}</option>)}</select></Field>
+          </div>
+          {!valid && <p className="neg">{t.invalid}</p>}
+        </fieldset>
+        <div className="panel seal">
+          <h2>{t.yourRules}</h2>
+          <p className="rules-text">{description}</p>
+          <p className="num hash">{hash || '…'}</p>
+          {done === undefined ? (
+            <>
+              <div className="action"><button className={`button ${saved ? 'quiet' : ''}`} disabled={!file} onClick={save}>{saved ? t.fileSaved : t.keepFile}</button><small>{t.keepFileWhy}</small></div>
+              <Action label={saved ? t.sealNow : t.sealFirst} busy={t.sealing} hint={t.walletText} disabled={!saved} quiet={!saved} run={seal} />
+            </>
+          ) : (
+            <div className="action"><p className="pos"><b>{t.sealed}</b></p><a className="button" href={`#/r/${done}`}>{t.openRecord} #{done}</a></div>
+          )}
+        </div>
+      </div>
+    </section>
+  )
+}

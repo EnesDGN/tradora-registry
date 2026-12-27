@@ -1,0 +1,33 @@
+{
+  "market": "BTC",
+  "timeframe": "1h",
+  "candles": "hyperliquid",
+  "description": "BTC, 1h candles. Long when RSI(14) is below 30 at the close. Stop 2 %, target 4 %.",
+  "rules": {
+    "side": "long",
+    "entry_logic": "AND",
+    "entry_conditions": [
+      {
+        "left_operand": {
+          "type": "INDICATOR",
+          "name": "RSI",
+          "period": 14
+        },
+        "operator": "less_than",
+        "right_operand": {
+          "type": "CONSTANT",
+          "value": 30
+        }
+      }
+    ],
+    "exit_conditions": [],
+    "stop_loss": {
+      "type": "percent",
+      "value": 2
+    },
+    "take_profit": {
+      "type": "percent",
+      "value": 4
+    }
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "market": "BTC",
+  "timeframe": "1h",
+  "candles": "hyperliquid",
+  "description": "BTC, 1h candles. Long when EMA 9 crosses above EMA 21. Stop 1.5 %, target 3 %.",
+  "rules": {
+    "side": "long",
+    "entry_logic": "AND",
+    "entry_conditions": [
+      {
+        "left_operand": {
+          "type": "INDICATOR",
+          "name": "EMA",
+          "period": 9
+        },
+        "operator": "crosses_above",
+        "right_operand": {
+          "type": "INDICATOR",
+          "name": "EMA",
+          "period": 21
+        }
+      }
+    ],
+    "exit_conditions": [],
+    "stop_loss": {
+      "type": "percent",
+      "value": 1.5
+    },
+    "take_profit": {
+      "type": "percent",
+      "value": 3
+    }
+  }
+}
