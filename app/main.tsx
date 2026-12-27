@@ -4,7 +4,7 @@ import '@fontsource/ibm-plex-mono/500.css'
 import './ui.css'
 import { Component, StrictMode, useEffect, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { TESTNET } from '../lib/config.ts'
+import { SOURCE_URL, TESTNET } from '../lib/config.ts'
 import { firstLang, LangContext, TEXTS, type Lang } from './i18n.ts'
 import { HomePage } from './pages/home.tsx'
 import { NewPage } from './pages/new.tsx'
@@ -59,7 +59,11 @@ function App() {
       <footer>
         <div className="wrap">
           <p>{t.footer}<br />{t.paperOnly}</p>
-          <a href={`${TESTNET.explorer}/contract/${TESTNET.registry}`} target="_blank" rel="noreferrer">{t.source}</a>
+          <p className="links">
+            {SOURCE_URL && <a href={SOURCE_URL} target="_blank" rel="noreferrer">{t.code}</a>}
+            <a href="https://reflector.network" target="_blank" rel="noreferrer">{t.prices}</a>
+            <a href={`${TESTNET.explorer}/contract/${TESTNET.registry}`} target="_blank" rel="noreferrer">{t.source}</a>
+          </p>
         </div>
       </footer>
     </LangContext>

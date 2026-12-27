@@ -4,7 +4,12 @@ export interface Network {
   passphrase: string
   registry: string
   explorer: string
+  /** Record shown on the home page until others have more to show. */
+  showcase: number
 }
+
+/** Public repository. The app shows the link once there is one. */
+export const SOURCE_URL = ''
 
 export const TESTNET: Network = {
   name: 'testnet',
@@ -12,6 +17,7 @@ export const TESTNET: Network = {
   passphrase: 'Test SDF Network ; September 2015',
   registry: 'CCO3Z6XUB2GM7G2TDRJ5ZZWDRSQJZL4YPSLMRAQ7N2J6LYOREL4WZ3CH',
   explorer: 'https://stellar.expert/explorer/testnet',
+  showcase: 1,
 }
 
 /** Reflector prices carry 14 decimals. */

@@ -99,6 +99,13 @@ svg { display: block; overflow: visible; }
 .figures dt { font-size: 14px; color: var(--ink-3); }
 .figures dd { font-size: 24px; font-weight: 500; margin-top: 2px; }
 .figures .main-figure dd { font-size: 40px; line-height: 1.1; }
+.verdict { margin-top: 10px; font-weight: 600; }
+.verdict.dim { font-weight: 400; }
+.panel > .small:last-child { margin-top: 14px; }
+.hash + h2 { margin-top: 26px; }
+.panel > p + dl { margin-top: 16px; }
+.next { padding-left: 20px; display: grid; gap: 10px; color: var(--ink-2); }
+.links { display: flex; flex-wrap: wrap; gap: 8px 22px; }
 .meaning { margin: 16px 0 24px; max-width: 80ch; }
 .page > .panel, .two { margin-top: 20px; }
 .panel h2 { margin-bottom: 14px; }
@@ -143,7 +150,7 @@ fieldset { border: 0; padding: 0; margin: 0; }
 .choices button[aria-checked='true'] { border-color: var(--brand-2); background: rgb(29 158 117 / 0.14); color: var(--ink); font-weight: 600; }
 .form-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 18px; }
 .form-grid > * { grid-column: span 3; }
-.form-grid > :nth-child(-n + 3) { grid-column: span 2; }
+.form-grid > :nth-child(-n + 3), .form-grid > :nth-child(n + 6) { grid-column: span 2; }
 .form-row { display: flex; flex-wrap: wrap; align-items: end; gap: 14px; margin-top: 14px; }
 .form-row .field { width: 150px; }
 .form-row .action { margin: 0; }
@@ -177,9 +184,12 @@ footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; g
   .actions .button { flex: 1 1 100%; }
   .choices button { font-size: 14px; }
   .wide { display: none; }
+  table { font-size: 14px; white-space: normal; }
+  td:nth-child(3), td:last-child { white-space: nowrap; }
+  th, td { padding-right: 10px; }
   .right + td, .right + th { padding-left: 0; }
   .form-grid > :nth-child(n) { grid-column: span 6; }
-  .form-grid > :nth-child(n + 4) { grid-column: span 3; }
+  .form-grid > :nth-child(4), .form-grid > :nth-child(5) { grid-column: span 3; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .button, .row, .example { transition: background-color 0.15s, border-color 0.15s; }

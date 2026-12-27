@@ -2,20 +2,24 @@ import { Fragment, useState, type ReactNode } from 'react'
 import { checkArithmetic, replay, tradeResult, type ReplayLine } from '../../lib/check.ts'
 import { MAX_TICKS, TESTNET, TICK } from '../../lib/config.ts'
 import { fetchCandles, TIMEFRAMES } from '../../lib/market.ts'
+import { conditionSeries, entryAt } from '../../lib/rules.ts'
 import { parseRulesFile, readStrategy, rulesHash } from '../../lib/rulesfile.ts'
 import { averageRange, SMALL_SAMPLE } from '../../lib/stats.ts'
-import type { Position, Record } from '../../lib/types.ts'
+import type { Position, Record, Side } from '../../lib/types.ts'
 import { CurveChart, PriceChart } from '../chart.tsx'
 import { loadRecord, reader, useLoad, type RecordView } from '../data.ts'
 import { day, duration, inR, moment, money, percent, short } from '../format.ts'
 import { explain } from '../explain.ts'
 import { useT } from '../i18n.ts'
 import { AddressLink, Amount, Field, Pending, StatusTag } from '../parts.tsx'
+import { keptRules } from '../saved.ts'
 import { signedRegistry, walletAddress } from '../wallet.ts'
 
 export function RecordPage({ id }: { id: number }) {
   const { t, lang } = useT()
   const view = useLoad(() => loadRecord(id), [id], 60)
+  const state = view.data && [view.data.record.revealed, view.data.trades.length, view.data.live?.no, view.data.live?.exitSignalAt].join()
+  const checks = useLoad(async () => (view.data ? runChecks(view.data) : undefined), [state])
   const known = Number.isInteger(id) && id > 0
   if (!view.data) {
     return <section className="wrap page"><a className="back" href="#/">{t.back}</a><Pending failed={known && view.failed} empty={known ? undefined : t.notFound} retry={view.reload} /></section>
@@ -36,11 +40,13 @@ export function RecordPage({ id }: { id: number }) {
         {t.owner}: <a className="num" href={`#/t/${record.owner}`}>{short(record.owner)}</a>
       </p>
 
+      {checks.data && <Verdict result={checks.data} asset={terms.asset} />}
+
       <dl className="figures">
-        <div className="main-figure"><dt>{t.netResult}</dt><dd><Amount r={score.netR} /></dd></div>
+        <div className="main-figure"><dt>{t.netResult}</dt><dd>{score.trades ? <Amount r={score.netR} /> : '–'}</dd></div>
         <div><dt>{t.closedTrades}</dt><dd className="num">{score.trades}</dd></div>
         <div><dt>{t.winRate}</dt><dd className="num">{score.trades ? percent((score.wins / score.trades) * 100, lang, 0) : '–'}</dd></div>
-        <div><dt>{t.maxDrawdown}</dt><dd className="num">{inR(-score.maxDrawdownR, lang)}</dd></div>
+        <div><dt>{t.maxDrawdown}</dt><dd className="num">{score.trades ? inR(-score.maxDrawdownR, lang) : '–'}</dd></div>
         <div><dt>{t.unverified}</dt><dd className="num">{score.unverified}</dd></div>
       </dl>
       <Meaning view={view.data} />
@@ -48,6 +54,7 @@ export function RecordPage({ id }: { id: number }) {
       <div className="panel">
         <h2>{t.chartTitle}</h2>
         <PriceChart {...view.data} height={300} />
+        <p className="dim small">{t.chartNote}</p>
       </div>
 
       <div className="two">
@@ -60,7 +67,7 @@ export function RecordPage({ id }: { id: number }) {
 
       {mine === record.operator && record.status === 'running' && <Operator record={record} live={live} reload={view.reload} />}
 
-      <Checks view={view.data} />
+      <Checks view={view.data} result={checks.data} />
       <TradeTable view={view.data} />
 
       <div className="two">
@@ -125,26 +132,44 @@ function LiveTrade({ record, live, reload }: { record: Record; live: Position | 
   )
 }
 
+/** Sends signals from the browser. When the rules are known here, it says whether they ask for one right now. */
 function Operator({ record, live, reload }: { record: Record; live: Position | null; reload: () => void }) {
   const { t } = useT()
-  const [stop, setStop] = useState('2')
-  const [target, setTarget] = useState('4')
-  const send = (side: 'long' | 'short') => async () => {
-    await (await signedRegistry()).open(record.id, side, Math.round(+stop * 100), Math.round(+target * 100))
+  const { terms } = record
+  const now = useLoad(async () => {
+    const file = keptRules(terms.rulesHash) ?? (await reader.rules(record.id))
+    if (!file) return null
+    const strategy = readStrategy(file.text)
+    const candles = await fetchCandles(strategy.market, strategy.timeframe, Date.now() / 1000 - 500 * TIMEFRAMES[strategy.timeframe])
+    const last = candles.length - 1
+    const met = (which: 'entry' | 'exit') => conditionSeries(strategy.rules, candles, which)[last]
+    return { side: strategy.rules.side, signal: entryAt(strategy.rules, candles, last, terms), entry: met('entry'), exit: met('exit') }
+  }, [record.id], 60)
+  const [stop, setStop] = useState(String(terms.minStopBps / 100))
+  const [target, setTarget] = useState(String(terms.minStopBps / 50))
+  const send = (side: Side, stopBps = Math.round(+stop * 100), targetBps = Math.round(+target * 100)) => async () => {
+    await (await signedRegistry()).open(record.id, side, stopBps, targetBps)
     reload()
   }
+  const label = { long: t.sendLong, short: t.sendShort }
+  const signal = now.data?.signal
   return (
     <div className="panel">
       <h2>{t.operatorPanel}</h2>
       <p className="dim">{t.operatorHint}</p>
       {live ? (
-        !live.exitSignalAt && <Action label={t.sendExit} run={async () => { await (await signedRegistry()).close(record.id); reload() }} />
+        !live.exitSignalAt && (
+          <Action label={t.sendExit} quiet={!now.data?.exit} hint={now.data ? (now.data.exit ? t.ruleSays.exit : t.ruleSays.noExit) : undefined}
+            run={async () => { await (await signedRegistry()).close(record.id); reload() }} />
+        )
+      ) : signal ? (
+        <Action label={label[signal.side]} quiet={!now.data!.entry} hint={now.data!.entry ? t.ruleSays.entry : t.ruleSays.noEntry} run={send(signal.side, signal.stopBps, signal.targetBps)} />
       ) : (
         <div className="form-row">
           <Field label={`${t.stopDistance} (%)`}><input inputMode="decimal" value={stop} onChange={(e) => setStop(e.target.value.replace(',', '.'))} /></Field>
           <Field label={`${t.targetDistance} (%)`}><input inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value.replace(',', '.'))} /></Field>
-          <Action label={t.sendLong} run={send('long')} />
-          <Action label={t.sendShort} run={send('short')} quiet />
+          <Action label={label.long} run={send('long')} />
+          <Action label={label.short} run={send('short')} quiet />
         </div>
       )}
     </div>
@@ -155,50 +180,64 @@ interface CheckResult {
   math: string[]
   hash?: boolean
   wrongMarket?: string
+  /** Missing when the candles could not be read. */
   lines?: ReplayLine[]
-  replayError?: string
 }
 
-function Checks({ view }: { view: RecordView }) {
-  const { t, lang } = useT()
-  const [result, setResult] = useState<CheckResult>()
-  const { record, trades, live } = view
-  const run = async () => {
-    const out: CheckResult = { math: checkArithmetic(record, trades) }
-    const rules = await reader.rules(record.id)
-    if (rules) {
-      out.hash = (await rulesHash(rules)) === record.terms.rulesHash
-      try {
-        const strategy = readStrategy(rules.text)
-        if (strategy.market !== record.terms.asset) out.wrongMarket = strategy.market
-        const from = record.registeredAt - 500 * TIMEFRAMES[strategy.timeframe]
-        if (!out.wrongMarket) out.lines = replay(strategy, record, trades, live, await fetchCandles(strategy.market, strategy.timeframe, from))
-      } catch (error) {
-        out.replayError = (error as Error).message
-      }
-    }
-    setResult(out)
+async function runChecks({ record, trades, live }: RecordView): Promise<CheckResult> {
+  const out: CheckResult = { math: checkArithmetic(record, trades) }
+  const rules = await reader.rules(record.id)
+  if (!rules) return out
+  out.hash = (await rulesHash(rules)) === record.terms.rulesHash
+  try {
+    const strategy = readStrategy(rules.text)
+    if (strategy.market !== record.terms.asset) return { ...out, wrongMarket: strategy.market }
+    const from = record.registeredAt - 500 * TIMEFRAMES[strategy.timeframe]
+    out.lines = replay(strategy, record, trades, live, await fetchCandles(strategy.market, strategy.timeframe, from))
+  } catch (error) {
+    console.error(error)
   }
-  const count = (verdict: ReplayLine['verdict']) => result?.lines?.filter((l) => l.verdict === verdict).length ?? 0
-  const clean = count('missing') + count('extra') === 0
+  return out
+}
+
+const count = (result: CheckResult, verdict: ReplayLine['verdict']) => result.lines?.filter((l) => l.verdict === verdict).length ?? 0
+
+/** The answer a reader wants first, right under the title. */
+function Verdict({ result, asset }: { result: CheckResult; asset: string }) {
+  const { t } = useT()
+  const bad = count(result, 'missing') + count(result, 'extra') + result.math.length
+  if (result.hash === undefined) return <p className="verdict dim">{t.verdictPrivate}</p>
+  if (!result.hash) return <p className="verdict neg">{t.verifyHash}: {t.verifyHashBad}</p>
+  if (result.wrongMarket) return <p className="verdict neg">{t.wrongMarket(result.wrongMarket, asset)}</p>
+  if (bad) return <p className="verdict neg">{t.verdictBad(bad)}</p>
+  const matched = count(result, 'matched')
+  return matched ? <p className="verdict pos">{t.verdictGood(matched)}</p> : null
+}
+
+function Checks({ view: { record, trades }, result }: { view: RecordView; result?: CheckResult }) {
+  const { t, lang } = useT()
+  if (!result) return null
+  const wrong = result.lines?.filter((l) => l.verdict !== 'matched') ?? []
+  const good = (ok: boolean, known: number) => (ok ? (known ? true : undefined) : false)
   return (
     <div className="panel checks">
-      <div><h2>{t.verifyTitle}</h2><p className="dim">{t.verifyText}</p></div>
-      {!result ? <Action label={t.verifyRun} run={run} /> : (
-        <ul className="check-list">
-          <Check good={result.math.length === 0} title={t.verifyMath} text={result.math.length ? result.math.join('. ') : t.verifyMathOk(trades.length)} />
-          {result.hash === undefined ? <Check title={t.rulesPrivate} text={t.rulesPrivateText} /> : (
-            <>
-              <Check good={result.hash} title={t.verifyHash} text={result.hash ? t.verifyHashOk : t.verifyHashBad} />
-              {result.wrongMarket ? <Check good={false} title={t.verifyReplay} text={t.wrongMarket(result.wrongMarket, record.terms.asset)} /> : result.lines ? (
-                <Check good={clean} title={t.verifyReplay} text={result.lines.length ? t.replayResult(count('matched'), count('missing'), count('extra')) : t.replayNone}>
-                  {!clean && <ul className="plain">{result.lines.flatMap((l) => l.verdict === 'matched' ? [] : [<li key={`${l.at}${l.signal}`}>{moment(l.at, lang)}: {t.replayWord[l.verdict][l.signal]}</li>]).slice(0, 12)}</ul>}
+      <h2>{t.verifyTitle}</h2>
+      <p className="dim">{t.verifyText}</p>
+      <ul className="check-list">
+        <Check good={good(!result.math.length, trades.length)} title={t.verifyMath} text={result.math.length ? t.verifyMathBad(result.math.length) : t.verifyMathOk(trades.length)} />
+        {result.hash === undefined ? <Check title={t.rulesPrivate} text={t.rulesPrivateText} /> : (
+          <>
+            <Check good={result.hash} title={t.verifyHash} text={result.hash ? t.verifyHashOk : t.verifyHashBad} />
+            {result.wrongMarket ? <Check good={false} title={t.verifyReplay} text={t.wrongMarket(result.wrongMarket, record.terms.asset)} />
+              : result.lines ? (
+                <Check good={good(!wrong.length, result.lines.length)} title={t.verifyReplay}
+                  text={result.lines.length ? t.replayResult(count(result, 'matched'), count(result, 'missing'), count(result, 'extra')) : t.replayNone}>
+                  {wrong.length > 0 && <ul className="plain">{wrong.slice(0, 12).map((l) => <li key={`${l.at}${l.signal}`}>{moment(l.at, lang)}: {t.replayWord[l.verdict as 'missing' | 'extra'][l.signal]}</li>)}</ul>}
                 </Check>
-              ) : <Check title={t.replayFailed} text={result.replayError ?? ''} />}
-            </>
-          )}
-        </ul>
-      )}
+              ) : <Check title={t.verifyReplay} text={t.replayFailed} />}
+          </>
+        )}
+      </ul>
     </div>
   )
 }
@@ -250,7 +289,7 @@ function RulesPanel({ record, mine, reload }: { record: Record; mine: boolean; r
   const { t, lang } = useT()
   const rules = useLoad(() => reader.rules(record.id), [record.id, record.revealed])
   const [match, setMatch] = useState<boolean>()
-  const [file, setFile] = useState<{ salt: string; text: string }>()
+  const [chosenFile, setFile] = useState<{ salt: string; text: string }>()
   const choose = async (chosen?: File) => {
     if (!chosen) return
     try {
@@ -262,8 +301,11 @@ function RulesPanel({ record, mine, reload }: { record: Record; mine: boolean; r
     }
   }
   let rows: [string, string][] = []
+  const own = rules.data ? null : keptRules(record.terms.rulesHash)
+  const shown = rules.data ?? own
+  const file = match ? chosenFile : own
   try {
-    if (rules.data) rows = explain(readStrategy(rules.data.text), t, lang)
+    if (shown) rows = explain(readStrategy(shown.text), t, lang)
   } catch {
     // Not in the known format: the raw text below is all there is to show.
   }
@@ -273,9 +315,10 @@ function RulesPanel({ record, mine, reload }: { record: Record; mine: boolean; r
       {rules.data ? (rows.length ? <RuleRows rows={rows} /> : <p className="num hash">{rules.data.text}</p>) : (
         <>
           <p><b>{t.rulesPrivate}.</b> {t.rulesPrivateText}</p>
+          {own && mine && <><RuleRows rows={rows} /><p className="dim small">{t.rulesYours}</p></>}
           <label className="file">{t.haveFile}<input type="file" accept="application/json,.json" onChange={(e) => choose(e.target.files?.[0])} /></label>
           {match !== undefined && <p className={match ? 'pos' : 'neg'}>{match ? t.fileMatch : t.fileNoMatch}</p>}
-          {match && mine && file && (
+          {mine && file && (
             <Action label={t.publish} hint={t.publishHint} run={async () => { await (await signedRegistry()).reveal(record.id, file.salt, file.text); reload() }} />
           )}
         </>

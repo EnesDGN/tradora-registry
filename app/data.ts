@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { fetchCandles, type Candle } from '../lib/market.ts'
+import { fetchCandles, TIMEFRAMES, type Candle } from '../lib/market.ts'
 import { Registry } from '../lib/registry.ts'
 import { YOUNG } from './chart.tsx'
 import type { Position, Record, Trade } from '../lib/types.ts'
@@ -39,6 +39,7 @@ export interface RecordView {
   record: Record
   trades: Trade[]
   live: Position | null
+  /** For the chart: `time` is the moment of the closing price. */
   candles: Candle[]
 }
 
@@ -55,7 +56,10 @@ export async function loadRecord(id: number): Promise<RecordView> {
     reader.trades(id, record.score.trades),
     reader.position(id),
     // The chart is decoration: without it the record is still complete.
-    fetchCandles(record.terms.asset, step, from, end).catch(() => []),
+    fetchCandles(record.terms.asset, step, from, end).then(
+      (list) => list.map((c) => ({ ...c, time: c.time + TIMEFRAMES[step] })),
+      () => [],
+    ),
   ])
   return { record, trades, live, candles }
 }

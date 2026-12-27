@@ -1,12 +1,12 @@
+import { TESTNET } from '../../lib/config.ts'
 import type { Record } from '../../lib/types.ts'
 import { PriceChart } from '../chart.tsx'
 import { loadRecord, reader, useLoad } from '../data.ts'
 import { useT } from '../i18n.ts'
 import { Pending, RecordRow, ResultLine, StatusTag } from '../parts.tsx'
 
-/** The record with the most trades makes the best example. */
-const pickExample = (records: Record[]) =>
-  [...records].sort((a, b) => b.score.trades - a.score.trades || b.started - a.started || b.id - a.id)[0]
+/** A fixed record, good or bad. Picking the best one here would be the very thing this project is against. */
+const pickExample = (records: Record[]) => records.find((r) => r.id === TESTNET.showcase) ?? records[0]
 
 export function HomePage() {
   const { t } = useT()

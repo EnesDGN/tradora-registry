@@ -1,6 +1,6 @@
-# What a record guarantees, and what it does not
+# What the contract enforces, and what it does not
 
-## Guaranteed by the contract
+## Enforced by the contract
 
 - The rules hash, market, cost, stop range, longest holding time and end date cannot change after registration.
 - A rules hash can be registered once, so nobody can copy a hash and claim the same discovery.
@@ -22,7 +22,8 @@
 
 - **Did the signals follow the rules?** The contract cannot run arbitrary rules. Once the rules are published, the replay
   runs them again on public candles and lists entries and exits that were skipped or made up. Before that, a reader has
-  to take the trader's word for it, and the app says so.
+  to take the trader's word for it, and the app says so. A contract that uses `meets` can set `revealed_only` to turn
+  such records away.
 - **Is the arithmetic right?** `npm run audit` recalculates every result from the stored prices.
 
 ## Not solved

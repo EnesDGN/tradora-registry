@@ -4,8 +4,8 @@ A public register for trading strategies on Stellar. The rules are sealed **befo
 contract keeps the score.
 
 Anyone can show a good backtest or a good month. The bad months, the edited rules and the abandoned accounts stay out of
-sight. Medicine had the same problem and solved it with trial registries: you say what you will test before you know the
-result, and the entry stays even when the result is bad. This project does that for trading strategies.
+sight. Medicine answered the same problem with trial registries: you say what you will test before you know the result,
+and the entry stays even when the result is bad. This project does that for trading strategies.
 
 - **Status:** working on the Stellar **test network**. Not on mainnet, not audited.
 - **No money:** every trade is a paper trade. The contract holds no funds, has no admin and cannot be upgraded.
@@ -18,7 +18,8 @@ result, and the entry stays even when the result is bad. This project does that 
 2. **Signal.** The strategy engine calls `open` or `close`. It gives a direction, a stop distance and a target distance.
    It cannot give a price.
 3. **Fill.** The contract fills the trade at the first [Reflector](https://reflector.network) price whose whole
-   five-minute period starts after the signal. Nobody can know that price when the signal is sent.
+   five-minute period starts after the signal. That price does not exist yet when the signal is sent, and a price that
+   jumped more than 8% in one step is never used for an entry.
 4. **Advance.** `advance` walks through every oracle price since the entry, oldest first, and applies stop, target, exit
    signal and time limit. Anyone may call it, so a trader cannot hide a loss by staying silent.
 5. **Reveal.** When the owner publishes the rules, the contract accepts only the exact text behind the hash. From then
@@ -44,6 +45,10 @@ if !RegistryClient::new(&env, &registry).meets(&record_id, &criteria) {
 unverified trades that is still acceptable and a minimum t-statistic, which filters out records that owe everything to
 one lucky trade. A test that was given up never passes, and neither does a record with prices still waiting to be checked:
 call `advance` first.
+
+`meets` cannot tell whether the signals followed the rules, because no contract can run arbitrary rules. Set
+`revealed_only`, as the example gate does, to accept only records whose rules are public, and replay them with
+`npm run audit`.
 
 ## Try it
 
@@ -75,6 +80,9 @@ cheat we know of: hiding a stop, staying silent, padding a record with flat trad
 | `node tools/audit.ts [record]` | Checks the ledger from the outside | none |
 | `node tools/renew.ts` | Pays the storage rent of the contract code, needed every few months | `KEEPER_SECRET` |
 
+To automate a record made in the web app, rename its rules file to `<record number>.json`, put it in the rules folder and
+give the runner the secret from the downloaded wallet file.
+
 Keys are read from the environment, are for the test network and are never printed. The key that signs signals can be
 different from the key that owns the record, so the owner key never has to sit on a server.
 
@@ -90,7 +98,7 @@ lib                      TypeScript client, rule evaluator, replay and checks
 tools                    register, runner, keeper, audit, renew
 app                      the web app (English and Turkish)
 strategies               example strategies
-docs/trust.md            what the registry guarantees, and what it does not
+docs/trust.md            what the contract enforces, and what it does not
 ```
 
 The rule format is the one [Tradora](https://www.tradora.app) uses for its backtests. This repository covers a part of

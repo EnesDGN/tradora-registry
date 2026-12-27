@@ -4,8 +4,10 @@ import { stopRange, type Condition, type Rules, type Strategy } from '../../lib/
 import type { Side } from '../../lib/types.ts'
 import { explain } from '../explain.ts'
 import { useT } from '../i18n.ts'
+import { percent } from '../format.ts'
 import { Field } from '../parts.tsx'
-import { signedRegistry } from '../wallet.ts'
+import { download, keepRules } from '../saved.ts'
+import { signedRegistry, walletFile } from '../wallet.ts'
 import { Action, RuleRows } from './record.tsx'
 
 type Template = 'rsi' | 'ema' | 'breakout'
@@ -35,6 +37,7 @@ export function NewPage() {
   const [side, setSide] = useState<Side>('long')
   const [stop, setStop] = useState('2')
   const [target, setTarget] = useState('4')
+  const [cost, setCost] = useState('10')
   const [hold, setHold] = useState('2')
   const [days, setDays] = useState('30')
   const [file, setFile] = useState<RulesFile>()
@@ -49,6 +52,11 @@ export function NewPage() {
     stop_loss: { type: 'percent', value: +stop || 0 }, take_profit: { type: 'percent', value: +target || 0 },
   }
   const rows = explain({ market, timeframe, rules }, t, lang)
+  const terms: [string, string][] = [
+    [t.cost, percent(+cost / 100, lang, 2)],
+    [t.hold, `${hold} ${t.daysUnit}`],
+    [t.days, `${days} ${t.daysUnit}`],
+  ]
 
   // Any change makes a new file with a new salt, so the saved file and the hash can never drift apart.
   useEffect(() => {
@@ -68,19 +76,16 @@ export function NewPage() {
   }, [template, market, timeframe, side, stop, target, lang])
 
   const save = () => {
-    const link = document.createElement('a')
-    link.href = URL.createObjectURL(new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' }))
-    link.download = `tradora-rules-${market.toLowerCase()}-${hash.slice(0, 8)}.json`
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+    download(`tradora-rules-${market.toLowerCase()}-${hash.slice(0, 8)}.json`, JSON.stringify(file, null, 2))
     setSaved(true)
   }
 
   const seal = async () => {
     const registry = await signedRegistry()
     const { result } = await registry.register(registry.signer!.address, {
-      rulesHash: hash, asset: market, costBps: 10, ...stopRange(rules, []), maxHold: +hold * 86_400, endsAt: Math.floor(Date.now() / 1000) + +days * 86_400,
+      rulesHash: hash, asset: market, costBps: +cost, ...stopRange(rules, []), maxHold: +hold * 86_400, endsAt: Math.floor(Date.now() / 1000) + +days * 86_400,
     })
+    keepRules(hash, file!)
     setDone(result)
   }
 
@@ -102,6 +107,7 @@ export function NewPage() {
             <Field label={t.direction}><select value={side} onChange={(e) => setSide(e.target.value as Side)}><option value="long">{t.long}</option><option value="short">{t.short}</option></select></Field>
             <Field label={`${t.stop} (%)`}><input inputMode="decimal" value={stop} onChange={(e) => setStop(e.target.value.replace(',', '.'))} /></Field>
             <Field label={`${t.target} (%)`}><input inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value.replace(',', '.'))} /></Field>
+            <Field label={t.cost}><select value={cost} onChange={(e) => setCost(e.target.value)}>{['5', '10', '20', '50'].map((c) => <option key={c} value={c}>{percent(+c / 100, lang, 2)}</option>)}</select></Field>
             <Field label={t.hold}><select value={hold} onChange={(e) => setHold(e.target.value)}>{['1', '2', '5', '10', '30'].map((d) => <option key={d} value={d}>{d} {t.daysUnit}</option>)}</select></Field>
             <Field label={t.days}><select value={days} onChange={(e) => setDays(e.target.value)}>{['7', '30', '60', '90', '180'].map((d) => <option key={d} value={d}>{d} {t.daysUnit}</option>)}</select></Field>
           </div>
@@ -109,15 +115,21 @@ export function NewPage() {
         </fieldset>
         <div className="panel seal">
           <h2>{t.yourRules}</h2>
-          <RuleRows rows={rows} />
+          <RuleRows rows={[...rows, ...terms]} />
+          <p className="dim small">{t.hash}</p>
           <p className="num hash">{hash || '…'}</p>
           {done === undefined ? (
             <>
               <div className="action"><button className={`button ${saved ? 'quiet' : ''}`} disabled={!file} onClick={save}>{saved ? t.fileSaved : t.keepFile}</button><small>{t.keepFileWhy}</small></div>
-              <Action label={saved ? t.sealNow : t.sealFirst} busy={t.sealing} hint={t.walletText} disabled={!saved} quiet={!saved} run={seal} />
+              <Action label={t.sealNow} busy={t.sealing} hint={t.walletText} disabled={!saved} quiet={!saved} run={seal} />
             </>
           ) : (
-            <div className="action"><p className="pos"><b>{t.sealed}</b></p><a className="button" href={`#/r/${done}`}>{t.openRecord} #{done}</a></div>
+            <>
+              <h2>{t.nextTitle}</h2>
+              <ol className="next">{t.next.map((step) => <li key={step}>{step}</li>)}</ol>
+              <div className="action"><a className="button" href={`#/r/${done}`}>{t.openRecord} #{done}</a></div>
+              <div className="action"><button className="button quiet" onClick={() => download('tradora-testnet-wallet.json', walletFile())}>{t.walletKey}</button><small>{t.walletKeyWhy}</small></div>
+            </>
           )}
         </div>
       </div>

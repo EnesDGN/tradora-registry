@@ -24,7 +24,7 @@ export function ResultLine({ record }: { record: Record }) {
   const { t } = useT()
   return (
     <p className="result-line">
-      <Amount r={record.score.netR} />
+      {record.score.trades ? <Amount r={record.score.netR} /> : <b>{t.noResult}</b>}
       <span>{t.closedTrades}: <b className="num">{record.score.trades}</b></span>
       <span>{t.liveExample}</span>
     </p>
@@ -40,7 +40,7 @@ export function RecordRow({ record }: { record: Record }) {
       <StatusTag status={record.status} />
       <span className="dim row-date">{t.registered} {day(record.registeredAt, lang)}</span>
       <span className="row-trades"><b className="num">{score.trades}</b> <span className="dim">{t.closedTrades.toLocaleLowerCase(lang)}</span></span>
-      <Amount r={score.netR} />
+      {score.trades ? <Amount r={score.netR} /> : <span className="num dim">–</span>}
     </a>
   )
 }

@@ -10,6 +10,9 @@ export const walletAddress = (): string | null => {
   return secret ? Keypair.fromSecret(secret).publicKey() : null
 }
 
+/** The key as a file, for a backup or for `tools/runner.ts`. */
+export const walletFile = () => JSON.stringify({ network: TESTNET.name, address: walletAddress(), secret: localStorage.getItem(KEY) }, null, 2)
+
 /** Registry client that signs with the browser wallet. Makes and funds the wallet on first use. */
 export async function signedRegistry(): Promise<Registry> {
   let secret = localStorage.getItem(KEY)
