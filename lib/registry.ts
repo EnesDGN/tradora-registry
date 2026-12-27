@@ -52,6 +52,7 @@ export class Registry {
     unwrap(tx.result)
     // Forced, because the SDK takes a call that only extends a lifetime for a read.
     const sent = await tx.signAndSend({ force: true })
+    landed(sent.getTransactionResponse)
     return { result: unwrap(sent.result) as T, hash: sent.sendTransactionResponse?.hash ?? '' }
   }
 
@@ -158,6 +159,17 @@ export const isTestnet = (network: Network) => network.passphrase === Networks.T
 
 function bytes(hexText: string): Uint8Array {
   return Uint8Array.from(hexText.match(/../g) ?? [], (h) => parseInt(h, 16))
+}
+
+/**
+ * Throws with the network's reason when a transaction was sent and then refused; the SDK would only fail to read the
+ * missing answer. `resource_limit_exceeded` is normal now and then: the oracle published a price between the estimate
+ * and the execution, so there was more to do than was paid for. Nothing changed on the ledger, and the next try works.
+ */
+export function landed(answer: { status: string; txHash?: string; resultXdr?: unknown } | undefined) {
+  if (answer?.status !== 'FAILED') return
+  const why = JSON.stringify(answer.resultXdr ?? null).match(/"invoke_host_function":"(\w+)"/)?.[1] ?? 'no reason given'
+  throw new Error(`The network refused the transaction (${why}) ${answer.txHash ?? ''}`.trim())
 }
 
 function unwrap(value: Raw): Raw {
