@@ -138,6 +138,8 @@ export class Registry {
 
   close = (id: number) => this.write<void>('close', { id })
   finish = (id: number) => this.write<number>('finish', { id })
+  /** Pays the storage rent of the contract code. */
+  renew = () => this.write<void>('renew', {})
 
   reveal(id: number, salt: string, text: string) {
     return this.write<void>('reveal', { id, salt: bytes(salt), rules: new TextEncoder().encode(text) })

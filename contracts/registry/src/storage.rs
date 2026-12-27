@@ -64,8 +64,16 @@ pub fn record(env: &Env, id: u32) -> Result<Record, Error> {
 
 pub fn set_record(env: &Env, record: &Record) {
     put(env, &Key::Record(record.id), record);
+    // Only the small instance entry. Renewing the code costs far more, and would hit whoever happens to come by.
     let keep = KEEP_FOR.min(env.storage().max_ttl());
-    env.storage().instance().extend_ttl(RENEW_BELOW.min(keep), keep);
+    let registry = env.current_contract_address();
+    env.deployer().extend_ttl_for_contract_instance(registry, RENEW_BELOW.min(keep), keep);
+}
+
+/// Keeps the contract code itself readable.
+pub fn renew_code(env: &Env) {
+    let keep = KEEP_FOR.min(env.storage().max_ttl());
+    env.deployer().extend_ttl(env.current_contract_address(), RENEW_BELOW.min(keep), keep);
 }
 
 /// Keeps a record alive while its trade is being checked.

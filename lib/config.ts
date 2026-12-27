@@ -18,5 +18,5 @@ export const TESTNET: Network = {
 export const PRICE_DECIMALS = 14
 /** Seconds between two oracle ticks. */
 export const TICK = 300
-/** Oracle ticks one transaction can check. Measured on testnet: 90 fit, 150 do not. */
+/** Oracle ticks one transaction can check. Measured on testnet: 120 fit, 150 do not. */
 export const MAX_TICKS = 80

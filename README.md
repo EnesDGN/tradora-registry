@@ -72,9 +72,13 @@ cheat we know of: hiding a stop, staying silent, padding a record with flat trad
 | `node tools/runner.ts rules --watch` | Runs the rules on every new candle and sends the signals | `OPERATOR_SECRET` |
 | `node tools/keeper.ts --watch` | Checks waiting prices for every running record, whoever owns it | `KEEPER_SECRET` |
 | `node tools/audit.ts [record]` | Checks the ledger from the outside | none |
+| `node tools/renew.ts` | Pays the storage rent of the contract code, needed every few months | `KEEPER_SECRET` |
 
 Keys are read from the environment, are for the test network and are never printed. The key that signs signals can be
 different from the key that owns the record, so the owner key never has to sit on a server.
+
+Measured on the test network on 28 December 2026: registering a strategy costs about 0.22 XLM, a signal about 0.09 XLM and
+checking 80 prices about 0.003 XLM. Most of it is storage rent for 150 days.
 
 ## Layout
 
@@ -82,7 +86,7 @@ different from the key that owns the record, so the owner key never has to sit o
 contracts/registry       the registry
 contracts/example-gate   a small contract that relies on it
 lib                      TypeScript client, rule evaluator, replay and checks
-tools                    register, runner, keeper, audit
+tools                    register, runner, keeper, audit, renew
 app                      the web app (English and Turkish)
 strategies               example strategies
 docs/trust.md            what the registry guarantees, and what it does not

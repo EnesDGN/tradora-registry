@@ -65,6 +65,12 @@ impl Registry {
         );
     }
 
+    /// Pays the rent of the contract code for about 150 days. Anyone can call it. Without it the network archives the
+    /// code, and the next user has to pay for bringing it back.
+    pub fn renew(env: Env) {
+        storage::renew_code(&env);
+    }
+
     /// Starts a record. Returns its number.
     pub fn register(env: Env, owner: Address, operator: Address, terms: Terms) -> Result<u32, Error> {
         owner.require_auth();
