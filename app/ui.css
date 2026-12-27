@@ -113,7 +113,7 @@ svg { display: block; overflow: visible; }
 .action small, .field small { color: var(--ink-3); font-size: 14px; line-height: 1.45; flex: 1 1 220px; }
 .action small.neg { color: var(--neg); flex-basis: 100%; }
 .checks > .action { margin-top: 6px; }
-.check-list { list-style: none; }
+.check-list { list-style: none; margin-top: 14px; }
 .check-list > li { display: flex; gap: 14px; padding: 13px 0; border-top: 1px solid var(--line); }
 .check-list svg { flex: none; margin-top: 3px; fill: none; stroke: var(--ink-3); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .check-list .good svg { stroke: var(--pos); }
