@@ -28,12 +28,14 @@ async function step(id: number, path: string) {
   const strategy = readStrategy(file.text)
 
   await keep(registry, record)
-  const now = Date.now() / 1000
+  const now = Math.floor(Date.now() / 1000)
   const seconds = TIMEFRAMES[strategy.timeframe]
+  const closedAt = now - (now % seconds)
+  // Between two closes there is nothing to decide, so no candles are asked for.
+  if (now - closedAt > FRESH || closedAt < record.registeredAt) return
   const candles = await fetchCandles(strategy.market, strategy.timeframe, now - WARMUP * seconds, now)
   const last = candles.length - 1
-  const closedAt = candles[last].time + seconds
-  if (now - closedAt > FRESH || closedAt < record.registeredAt) return
+  if (last < 0 || candles[last].time + seconds !== closedAt) throw new Error('The candle that just closed is not out yet')
 
   const position = await registry.position(id)
   if (position) {

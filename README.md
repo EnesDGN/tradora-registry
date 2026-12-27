@@ -7,7 +7,9 @@ Anyone can show a good backtest or a good month. The bad months, the edited rule
 sight. Medicine answered the same problem with trial registries: you say what you will test before you know the result,
 and the entry stays even when the result is bad. This project does that for trading strategies.
 
+- **Try it:** [enesdgn.github.io/tradora-registry](https://enesdgn.github.io/tradora-registry/), no wallet needed.
 - **Status:** working on the Stellar **test network**. Not on mainnet, not audited.
+- **Contract:** [`CCO3Z6XU…OREL4WZ3CH`](https://stellar.expert/explorer/testnet/contract/CCO3Z6XUB2GM7G2TDRJ5ZZWDRSQJZL4YPSLMRAQ7N2J6LYOREL4WZ3CH)
 - **No money:** every trade is a paper trade. The contract holds no funds, has no admin and cannot be upgraded.
 - **Not advice:** a record shows what a set of rules did in one stretch of time, nothing about the future.
 

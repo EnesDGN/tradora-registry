@@ -8,8 +8,8 @@ export interface Network {
   showcase: number
 }
 
-/** Public repository. The app shows the link once there is one. */
-export const SOURCE_URL = ''
+/** Public repository. The app hides the link when this is empty. */
+export const SOURCE_URL = 'https://github.com/EnesDGN/tradora-registry'
 
 export const TESTNET: Network = {
   name: 'testnet',
