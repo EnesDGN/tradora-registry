@@ -54,7 +54,7 @@ export function RecordPage({ id }: { id: number }) {
         <div className="panel"><h2>{t.live}</h2><LiveTrade record={record} live={live} reload={view.reload} /></div>
         <div className="panel">
           <h2>{t.curveTitle}</h2>
-          {trades.length ? <CurveChart trades={trades} height={150} /> : <p className="empty">{t.noTrades}</p>}
+          {trades.length ? <CurveChart trades={trades} height={live ? 215 : 150} /> : <p className="empty">{t.noTrades}</p>}
         </div>
       </div>
 
@@ -109,7 +109,7 @@ function LiveTrade({ record, live, reload }: { record: Record; live: Position | 
     : null
   return (
     <>
-      <p className="live-line"><span className={`side ${live.side}`}>{t[live.side]}</span> #{live.no} <span className="dim">{t[live.phase]}</span></p>
+      <p className="live-line"><span className="side">{t[live.side]}</span> #{live.no} <span className="dim">{t[live.phase]}</span></p>
       <dl className="terms">
         <dt>{t.signal}</dt><dd>{moment(live.signalAt, lang)}</dd>
         {live.entry > 0 && <><dt>{t.entryPrice}</dt><dd className="num">{money(live.entry, lang)}</dd></>}
@@ -225,15 +225,15 @@ function TradeTable({ view: { trades } }: { view: RecordView }) {
       <h2>{t.trades}</h2>
       <div className="scroll">
         <table>
-          <thead><tr><th>#</th><th>{t.side}</th><th>{t.signal}</th><th className="right">{t.entryPrice}</th><th className="right">{t.exitPrice}</th><th>{t.why}</th><th className="right">{t.result}</th></tr></thead>
+          <thead><tr><th className="wide">#</th><th>{t.side}</th><th>{t.signal}</th><th className="right wide">{t.entryPrice}</th><th className="right wide">{t.exitPrice}</th><th>{t.why}</th><th className="right">{t.result}</th></tr></thead>
           <tbody>
             {newest.slice(0, all ? undefined : 15).map((tr) => (
               <tr key={tr.no}>
-                <td className="num dim">{tr.no}</td>
-                <td><span className={`side ${tr.side}`}>{t[tr.side]}</span></td>
+                <td className="num dim wide">{tr.no}</td>
+                <td><span className="side">{t[tr.side]}</span></td>
                 <td>{moment(tr.signalAt, lang)}</td>
-                <td className="right num">{tr.entry ? money(tr.entry, lang) : '–'}</td>
-                <td className="right num">{tr.exit ? money(tr.exit, lang) : '–'}</td>
+                <td className="right num wide">{tr.entry ? money(tr.entry, lang) : '–'}</td>
+                <td className="right num wide">{tr.exit ? money(tr.exit, lang) : '–'}</td>
                 <td>{t.reasons[tr.reason]}</td>
                 <td className="right"><Amount r={tr.r} /></td>
               </tr>
@@ -241,7 +241,7 @@ function TradeTable({ view: { trades } }: { view: RecordView }) {
           </tbody>
         </table>
       </div>
-      {!all && trades.length > 15 && <button className="link" onClick={() => setAll(true)}>{t.trades}: {trades.length}</button>}
+      {!all && trades.length > 15 && <button className="link" onClick={() => setAll(true)}>{t.showAll(trades.length)}</button>}
     </div>
   )
 }

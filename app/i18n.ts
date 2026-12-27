@@ -11,7 +11,7 @@ const en = {
   heroText:
     'The rules are sealed on Stellar. The contract fills every paper trade at an oracle price that nobody knew when the signal was sent. Tests that were given up stay on the profile.',
   seeRecords: 'See the records',
-  liveExample: 'Live from the contract',
+  liveExample: 'Paper trades, live from the contract',
   howTitle: 'How a record is made',
   how: [
     ['Seal the rules', 'A hash of the rules, the trading cost, the stop range, the longest holding time and the end date go on the ledger. None of them can change later.'],
@@ -64,6 +64,7 @@ const en = {
   checkHint: 'Anyone can do this. It uses a free testnet wallet made in your browser.',
   trades: 'Trades',
   noTrades: 'No closed trade yet.',
+  showAll: (n: number) => `Show all ${n} trades`,
   side: 'Side',
   long: 'Long',
   short: 'Short',
@@ -176,7 +177,7 @@ const tr: typeof en = {
   heroText:
     'Kurallar Stellar’a mühürlenir. Her sanal işlemi kontrat, sinyal anında kimsenin bilmediği bağımsız bir fiyatla doldurur. Yarıda bırakılan denemeler de profilde kalır.',
   seeRecords: 'Kayıtlara bak',
-  liveExample: 'Kontrattan canlı',
+  liveExample: 'Sanal işlemler, kontrattan canlı',
   howTitle: 'Bir kayıt nasıl oluşur',
   how: [
     ['Kuralları mühürle', 'Kuralların özeti, işlem maliyeti, stop aralığı, en uzun işlem süresi ve bitiş tarihi deftere yazılır. Hiçbiri sonradan değişmez.'],
@@ -229,6 +230,7 @@ const tr: typeof en = {
   checkHint: 'Bunu herkes yapabilir. Tarayıcında oluşan ücretsiz test cüzdanı kullanılır.',
   trades: 'İşlemler',
   noTrades: 'Henüz kapanan işlem yok.',
+  showAll: (n) => `${n} işlemin hepsini göster`,
   side: 'Yön',
   long: 'Alış',
   short: 'Satış',

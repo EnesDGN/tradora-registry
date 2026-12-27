@@ -109,8 +109,6 @@ svg { display: block; overflow: visible; }
 .hash { font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; letter-spacing: 0; }
 .live-line { font-size: 17px; margin-bottom: 14px; }
 .side { font-weight: 600; }
-.side.long { color: var(--pos); }
-.side.short { color: var(--neg); }
 .action { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 18px; }
 .action small, .field small { color: var(--ink-3); font-size: 14px; line-height: 1.45; flex: 1 1 220px; }
 .action small.neg { color: var(--neg); flex-basis: 100%; }
@@ -135,6 +133,7 @@ table { width: 100%; border-collapse: collapse; font-size: 15px; white-space: no
 th { text-align: left; font-weight: 500; font-size: 14px; color: var(--ink-3); }
 th, td { padding: 10px 14px 10px 0; border-bottom: 1px solid var(--line); }
 th:last-child, td:last-child { padding-right: 0; }
+.right + td, .right + th { padding-left: 26px; }
 .right { text-align: right; }
 
 .new { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 40px; margin-top: 32px; align-items: start; }
@@ -177,6 +176,8 @@ footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; g
   .panel { padding: 18px 16px; }
   .actions .button { flex: 1 1 100%; }
   .choices button { font-size: 14px; }
+  .wide { display: none; }
+  .right + td, .right + th { padding-left: 0; }
   .form-grid > :nth-child(n) { grid-column: span 6; }
   .form-grid > :nth-child(n + 4) { grid-column: span 3; }
 }
