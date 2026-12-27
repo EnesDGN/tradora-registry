@@ -1,5 +1,5 @@
 /**
- * Checks waiting oracle prices for every running record, whoever owns it.
+ * Checks waiting oracle prices for every running record, whoever owns it, and keeps the contract code paid for.
  *   KEEPER_SECRET=S... node tools/keeper.ts [--watch]
  */
 import { keep } from '../lib/keep.ts'
@@ -8,7 +8,14 @@ import { reason, registryFromEnv, stamp } from './env.ts'
 const registry = registryFromEnv('KEEPER_SECRET')
 const watch = process.argv.includes('--watch')
 
+/** Costs next to nothing while the rent is still paid, so once a week is plenty. */
+const RENEW_EVERY = 7 * 86_400_000
+let renewed = 0
+
 do {
+  if (Date.now() - renewed > RENEW_EVERY) {
+    await registry.renew().then(() => (renewed = Date.now()), (error) => console.error(stamp(), `renew: ${reason(error)}`))
+  }
   // A network error must not end a keeper that is left running for days.
   const records = await registry.allRecords().catch((error) => {
     if (!watch) throw error

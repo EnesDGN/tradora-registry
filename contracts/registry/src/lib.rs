@@ -40,7 +40,8 @@ const READABLE_TICKS: u64 = 255;
 /// A trade whose asset has had no price for this long is closed as unverified.
 const SILENT_FEED: u64 = DAY;
 /// Reflector's nodes move a price by at most 10% per tick, so after a crash the feed trails the market and its next
-/// ticks can be foreseen. No entry is filled on a tick that moved more than this.
+/// ticks can be foreseen. No entry is filled on a tick that moved more than this, or that has
+/// no tick right before it to compare with.
 const MAX_ENTRY_STEP_BPS: i128 = 800;
 /// Most trades or records returned by one call.
 const PAGE: u32 = 50;
@@ -84,7 +85,7 @@ impl Registry {
         let Terms { min_stop_bps, max_stop_bps, .. } = terms;
         if min_stop_bps < MIN_STOP_BPS
             || max_stop_bps > MAX_STOP_BPS
-            || !(min_stop_bps..=min_stop_bps * MAX_STOP_RATIO).contains(&max_stop_bps)
+            || !(min_stop_bps..=min_stop_bps.saturating_mul(MAX_STOP_RATIO)).contains(&max_stop_bps)
         {
             return Err(Error::BadStop);
         }
@@ -210,8 +211,10 @@ impl Registry {
                 break;
             }
             let forgotten = tick + READABLE_TICKS * config.resolution <= newest;
-            if forgotten || tick + config.retention <= now + config.resolution {
-                return Ok(finish_unverified(&env, &mut record, &position, now));
+            // Judged by the tick and not by the clock, so the result does not depend on who calls, or when.
+            let silent = tick >= position.priced_at + SILENT_FEED;
+            if forgotten || silent || tick + config.retention <= now + config.resolution {
+                return Ok(finish_unverified(&env, &mut record, &position));
             }
             let price_at = |tick: u64| feed.price(&asset, &tick).map(|p| p.price).filter(|p| *p > 0);
             position.cursor += config.resolution;
@@ -221,7 +224,7 @@ impl Registry {
             };
             position.priced_at = tick;
             if position.phase == Phase::Opening {
-                if price_at(tick - config.resolution).is_some_and(|before| jumped(before, price)) {
+                if price_at(tick - config.resolution).is_none_or(|before| jumped(before, price)) {
                     continue;
                 }
                 position.entry = price;
@@ -237,8 +240,9 @@ impl Registry {
             }
         }
 
+        // The whole oracle is silent.
         if position.cursor > newest && now >= position.priced_at + SILENT_FEED {
-            return Ok(finish_unverified(&env, &mut record, &position, now));
+            return Ok(finish_unverified(&env, &mut record, &position));
         }
         storage::set_position(&env, id, &position);
         storage::touch(&env, id);
@@ -415,10 +419,11 @@ fn exit_at(position: &Position, terms: &Terms, tick: u64, price: i128, resolutio
     None
 }
 
-/// Books a trade that can no longer be judged. Returns the number of waiting ticks, which is none.
-fn finish_unverified(env: &Env, record: &mut Record, position: &Position, now: u64) -> u32 {
+/// Books a trade that can no longer be judged, dated at the last price that was seen. Returns the number of waiting
+/// ticks, which is none.
+fn finish_unverified(env: &Env, record: &mut Record, position: &Position) -> u32 {
     let r = score::unverified_r(position.stop_bps, record.terms.cost_bps);
-    finish_trade(env, record, position, 0, now, ExitReason::Unverified, r);
+    finish_trade(env, record, position, 0, position.priced_at, ExitReason::Unverified, r);
     0
 }
 

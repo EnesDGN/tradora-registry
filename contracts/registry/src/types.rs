@@ -34,7 +34,8 @@ pub enum ExitReason {
     /// The registered maximum holding time ran out.
     Time = 3,
     /// The prices needed to judge the trade are gone: nobody checked it in time, or the oracle stopped quoting the
-    /// asset. Booked as twice the planned loss, so that silence never pays.
+    /// asset. Booked as twice the planned loss, so that silence rarely pays. It still can after a
+    /// very large gap: ask for `max_unverified: 0`.
     Unverified = 4,
 }
 
@@ -170,8 +171,9 @@ pub struct Criteria {
     /// Highest acceptable drawdown, in 1/10_000 R.
     pub max_drawdown_r: i64,
     pub max_unverified: u32,
-    /// Lowest acceptable t-statistic of the results, times 100. It is the average result divided by its own
-    /// uncertainty: one lucky trade among many flat ones scores about 1, however good the average looks.
+    /// Lowest acceptable t-statistic of the results, times 100: the average result divided by its own uncertainty.
+    /// One lucky trade among many flat ones scores below 1, however good the average looks. One extra loss of 1R is
+    /// counted in, because a strategy that has not lost yet has not shown what its losses look like.
     pub min_t_x100: u32,
     /// Only accept tests that ran until their registered end date.
     pub completed_only: bool,

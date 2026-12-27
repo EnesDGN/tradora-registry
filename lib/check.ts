@@ -70,7 +70,8 @@ export function replay(strategy: Strategy, record: Record, trades: Trade[], live
   if (strategy.market !== record.terms.asset) throw new Error(`The rules are for ${strategy.market}, the record is for ${record.terms.asset}`)
   const step = TIMEFRAMES[strategy.timeframe]
   const signals = [...trades, ...(live ? [live] : [])].map((t) => ({ no: t.no, side: t.side, at: t.signalAt, stopBps: t.stopBps, targetBps: t.targetBps }))
-  const busy = trades.map((t) => [t.signalAt, t.exitAt + 2 * TICK + GRACE])
+  // An unverified trade is dated at its last price, but it blocked new entries until the oracle had forgotten it.
+  const busy = trades.map((t) => [t.signalAt, t.exitAt + (t.reason === 'unverified' ? 86_400 : 0) + 2 * TICK + GRACE])
   if (live) busy.push([live.signalAt, Infinity])
   const entry = conditionSeries(strategy.rules, candles, 'entry')
   const until = record.finishedAt || Math.min(Date.now() / 1000, record.terms.endsAt)

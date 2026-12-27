@@ -10,7 +10,7 @@ export const TESTNET: Network = {
   name: 'testnet',
   rpcUrl: 'https://soroban-testnet.stellar.org',
   passphrase: 'Test SDF Network ; September 2015',
-  registry: 'CBXD3R4TQOK4SOPHAPE6NXAWFP7YEE5MIHZFEYMSROQGS2QHF5UWAEYA',
+  registry: 'CDKN5TUULY7MMNDCTV7F22IVECORCVIASZN7OKHQ6SRKE5ASKMOQIBJW',
   explorer: 'https://stellar.expert/explorer/testnet',
 }
 

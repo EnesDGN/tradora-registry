@@ -49,7 +49,8 @@ export class Registry {
     if (!this.signer) throw new Error('A signer is needed to write to the registry')
     const tx = await this.client[method](args)
     unwrap(tx.result)
-    const sent = await tx.signAndSend()
+    // Forced, because the SDK takes a call that only extends a lifetime for a read.
+    const sent = await tx.signAndSend({ force: true })
     return { result: unwrap(sent.result) as T, hash: sent.sendTransactionResponse?.hash ?? '' }
   }
 

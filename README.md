@@ -42,7 +42,8 @@ if !RegistryClient::new(&env, &registry).meets(&record_id, &criteria) {
 
 `criteria` holds the minimum number of trades and days, the minimum average R, the largest drawdown, the number of
 unverified trades that is still acceptable and a minimum t-statistic, which filters out records that owe everything to
-one lucky trade. A test that was given up never passes.
+one lucky trade. A test that was given up never passes, and neither does a record with prices still waiting to be checked:
+call `advance` first.
 
 ## Try it
 

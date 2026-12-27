@@ -90,7 +90,7 @@ mod test {
         let criteria = Criteria {
             min_trades: 30,
             min_days: 60,
-            min_avg_r: 0,
+            min_avg_r: 500,
             max_drawdown_r: 100_000,
             max_unverified: 0,
             min_t_x100: 200,

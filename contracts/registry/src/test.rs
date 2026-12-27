@@ -529,6 +529,12 @@ fn no_entry_while_the_feed_is_catching_up() {
     }
     w.registry.advance(&id, &10);
     assert_eq!(w.registry.position(&id).unwrap().phase, Phase::Opening);
+    // A missed tick does not open the door either: there is nothing to compare the next price with.
+    w.wait(STEP);
+    w.oracle.skip(&w.now);
+    w.tick(62.0);
+    w.registry.advance(&id, &10);
+    assert_eq!(w.registry.position(&id).unwrap().phase, Phase::Opening);
     w.tick(61.0);
     w.registry.advance(&id, &10);
     assert_eq!(w.registry.position(&id).unwrap().entry, P100 * 61 / 100);
@@ -613,9 +619,63 @@ fn one_lucky_trade_and_many_flat_ones_are_not_evidence() {
     }
     let padded = Criteria { min_trades: 10, min_avg_r: ONE_R / 10, max_drawdown_r: ONE_R, ..EASY };
     assert!(w.registry.meets(&id, &padded));
-    // Average 0.344R, standard error 0.384R: t is about 0.9.
-    assert!(!w.registry.meets(&id, &Criteria { min_t_x100: 100, ..padded.clone() }));
-    assert!(w.registry.meets(&id, &Criteria { min_t_x100: 85, ..padded }));
+    // With the imagined loss: average 0.222R, standard error 0.368R, so t is about 0.6.
+    assert!(!w.registry.meets(&id, &Criteria { min_t_x100: 65, ..padded.clone() }));
+    assert!(w.registry.meets(&id, &Criteria { min_t_x100: 55, ..padded }));
+}
+
+#[test]
+fn equal_tiny_wins_are_not_evidence() {
+    let mut w = World::new();
+    let mut terms = w.terms();
+    (terms.min_stop_bps, terms.max_stop_bps) = (5_000, 5_000);
+    let id = w.registry.register(&w.owner, &w.operator, &terms);
+    for _ in 0..12 {
+        w.filled(id, Side::Long, 5_000, 100);
+        w.tick(101.5);
+        w.registry.advance(&id, &10);
+    }
+    assert_eq!(w.registry.record(&id).score.wins, 12);
+    assert!(!w.registry.meets(&id, &Criteria { min_t_x100: 1, ..EASY }));
+}
+
+#[test]
+fn the_result_does_not_depend_on_who_checks_first() {
+    // The feed is silent for a bit more than a day and comes back at the target.
+    let run = |somebody_checks_in_between: bool| {
+        let mut w = World::new();
+        let id = w.start();
+        w.filled(id, Side::Long, 200, 400);
+        for _ in 0..24 {
+            w.wait(3_600);
+            w.oracle.skip(&w.now);
+            // A keeper keeps the trade from being forgotten, but stops just before the day is full.
+            if w.now < T0 + DAY {
+                w.registry.advance(&id, &50);
+            }
+        }
+        if somebody_checks_in_between {
+            w.registry.advance(&id, &50);
+        }
+        w.tick(105.0);
+        if w.registry.position(&id).is_some() {
+            w.registry.advance(&id, &50);
+        }
+        w.registry.trades(&id, &1, &1).get(0).unwrap()
+    };
+    assert_eq!(run(true), run(false));
+    assert_eq!(run(true).reason, ExitReason::Unverified);
+}
+
+#[test]
+fn an_unverified_trade_does_not_age_a_record() {
+    let mut w = World::new();
+    let id = w.start();
+    let entry_at = w.filled(id, Side::Long, 200, 400);
+    w.wait(300 * DAY);
+    w.registry.advance(&id, &10);
+    assert_eq!(w.registry.trades(&id, &1, &1).get(0).unwrap().exit_at, entry_at);
+    assert!(!w.registry.meets(&id, &Criteria { min_days: 1, max_unverified: 1, ..EASY }));
 }
 
 /// Plays a random market and compares the contract with a second, separately written calculation.

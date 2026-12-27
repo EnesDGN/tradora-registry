@@ -13,7 +13,8 @@
 - A stop is filled at the oracle price that crossed it, which can be worse than the stop. A target is filled at the
   target, never better.
 - Every trade pays the registered cost. Rounding always goes against the trader.
-- A trade that nobody checked in time costs twice the planned loss and is counted as unverified.
+- A trade that nobody checked in time costs twice the planned loss and is counted as unverified. The result does not
+  depend on who calls `advance`, or when.
 - A test that is stopped before its end date stays on the owner's profile as stopped early.
 - The registry has no admin and no upgrade. Nobody, Tradora included, can edit or delete a record.
 
@@ -43,6 +44,8 @@
   to doubt a record.
 - **The oracle.** The registry trusts Reflector's price. Reflector has its own operators and can be upgraded by them. The
   address of the oracle is fixed when the registry is deployed.
+- **Closed markets.** An asset without a price for a day closes its trades as unverified. The crypto feed never closes. A
+  registry on a feed that rests at weekends would need another limit.
 - **Luck.** Under 30 trades the app says that the sample is too small. Above that it shows a range for the average result.
   Neither turns past results into a promise.
 - **Test network.** Stellar resets the test network from time to time. Records on it do not last.

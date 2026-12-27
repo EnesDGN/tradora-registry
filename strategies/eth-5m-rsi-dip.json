@@ -2,7 +2,7 @@
   "market": "ETH",
   "timeframe": "5m",
   "candles": "hyperliquid",
-  "description": "ETH, 5m candles. Long when RSI(14) is below 35 at the close. Exit when RSI(14) is above 55. Stop 0.6 %, target 1.2 %.",
+  "description": "ETH, 5m candles. Long when RSI(14) is below 35 at the close. Exit when RSI(14) is above 55. Stop 0.6%, target 1.2%.",
   "rules": {
     "side": "long",
     "entry_logic": "AND",

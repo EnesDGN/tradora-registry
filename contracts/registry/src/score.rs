@@ -21,7 +21,7 @@ pub fn result_r(side: Side, entry: i128, exit: i128, stop_bps: u32, cost_bps: u3
 }
 
 /// A trade nobody can check any more is booked as two stops plus cost. One stop would not be enough: a trader whose
-/// stop was jumped over would then do better by keeping quiet.
+/// stop was jumped over would then always do better by keeping quiet.
 pub fn unverified_r(stop_bps: u32, cost_bps: u32) -> i64 {
     let net = -(2 * stop_bps as i128 + cost_bps as i128) * ONE_R as i128;
     clamp(net.div_euclid(stop_bps as i128))
@@ -62,15 +62,17 @@ pub fn book(score: &mut Score, r: i64, unverified: bool) {
 }
 
 /// Is the t-statistic of the results at least `min_x100 / 100`? Compares squares, so no root is needed.
+/// One imagined loss of 1R is added first. Without it thirty equal tiny wins would have no spread and pass any limit.
 pub fn t_at_least(score: &Score, min_x100: u32) -> bool {
     if min_x100 == 0 {
         return true;
     }
-    let (n, net) = (score.trades as i128, score.net_r as i128);
+    let one = ONE_R as i128;
+    let (n, net, sum_sq) = (score.trades as i128 + 1, score.net_r as i128 - one, score.sum_sq_r + one * one);
     if n < 2 || net <= 0 {
         return false;
     }
-    let spread = n * score.sum_sq_r - net * net;
+    let spread = n * sum_sq - net * net;
     let min = min_x100 as i128;
     net * net * (n - 1) * 10_000 >= min * min * spread
 }
