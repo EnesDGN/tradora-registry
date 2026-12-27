@@ -30,7 +30,7 @@
 
 - **Old candles.** The replay needs public candles, and the source keeps the newest 5000 of each timeframe: about 17 days
   of 5-minute candles, 52 days of 15-minute ones, 208 days of 1-hour ones. Older signals are shown as unchecked, which also
-  protects a trader who waits long enough before publishing the rules. An open candle archive is the planned answer.
+  protects a trader who waits long enough before publishing the rules. There is no answer to this yet.
 - **Signals by hand.** A signal has to leave within ten minutes of the close of its candle. That is hard to do by hand for
   weeks, so a record made by hand will often show gaps. The runner exists for that.
 - **Many addresses.** A trader can register the same idea from ten addresses and show the best one. The profile covers

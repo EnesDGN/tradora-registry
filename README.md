@@ -55,7 +55,7 @@ call `advance` first.
 
 ## Try it
 
-You need Node 22.18 or newer.
+You need Node 22.18 or newer from nodejs.org. Some Linux packages of Node leave out TypeScript support.
 
 ```bash
 npm install
