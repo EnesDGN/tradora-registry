@@ -6,8 +6,8 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { fetchCandles, TIMEFRAMES } from '../lib/market.ts'
-import { makeRulesFile, rulesHash } from '../lib/rulesfile.ts'
-import { stopRange, type Strategy } from '../lib/rules.ts'
+import { makeRulesFile, readStrategy, rulesHash } from '../lib/rulesfile.ts'
+import { stopRange } from '../lib/rules.ts'
 import { registryFromEnv } from './env.ts'
 
 const { values, positionals } = parseArgs({
@@ -24,7 +24,7 @@ const [source, folder] = positionals
 if (!source || !folder) throw new Error('Give a strategy file and a folder for the rules file')
 
 const registry = registryFromEnv('OWNER_SECRET')
-const strategy = JSON.parse(readFileSync(source, 'utf8')) as Strategy
+const strategy = readStrategy(readFileSync(source, 'utf8'))
 const file = makeRulesFile(strategy)
 const candles = await fetchCandles(strategy.market, strategy.timeframe, Date.now() / 1000 - 200 * TIMEFRAMES[strategy.timeframe])
 mkdirSync(folder, { recursive: true })

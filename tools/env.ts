@@ -18,17 +18,44 @@ export const stamp = (seconds = Date.now() / 1000) => new Date(seconds * 1000).t
 export const signed = (r: number) => `${r >= 0 ? '+' : ''}${r.toFixed(2)}R`
 export const reason = (error: unknown) => String((error as Error)?.message ?? error).split('\n')[0].slice(0, 200)
 
+/** Longest time for one record. A connection that dies silently must not hold up the others. */
+const LIMIT = 100_000
+
+const within = <T>(work: Promise<T>, ms: number) => {
+  let timer: NodeJS.Timeout
+  const late = new Promise<never>((_, fail) => (timer = setTimeout(() => fail(new Error(`No answer within ${ms / 1000} s`)), ms)))
+  return Promise.race([work, late]).finally(() => clearTimeout(timer))
+}
+
 /**
- * Tries again when the network is busy for a moment. A round that is skipped can lose a signal for good, and the record
- * would then show a gap that is not the strategy's fault. `run` has to read the ledger afresh, so that nothing is sent twice.
+ * Runs `work` for every item, one after another. What fails is tried again after the others had their turn, because a
+ * round that is skipped can lose a signal for good. Every failure is reported. `work` has to read the ledger afresh, so
+ * that nothing is sent twice.
  */
-export async function retry<T>(run: () => Promise<T>, times = 4, pause = 8000): Promise<T> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await run()
-    } catch (error) {
-      if (attempt === times) throw error
-      await new Promise((next) => setTimeout(next, pause))
+export async function rounds<T>(items: T[], work: (item: T) => Promise<unknown>, failed: (item: T, error: unknown) => void, times = 4, pause = 8000) {
+  let left = items
+  for (let round = 1; left.length && round <= times; round++) {
+    if (round > 1) await new Promise((next) => setTimeout(next, pause))
+    const again: T[] = []
+    for (const item of left) {
+      try {
+        await within(work(item), LIMIT)
+      } catch (error) {
+        failed(item, error)
+        again.push(item)
+      }
     }
+    left = again
   }
+}
+
+/** Ends a process that makes no progress, so that the service manager starts a fresh one. Call the result after every pass. */
+export function watchdog(minutes: number): () => void {
+  let last = Date.now()
+  setInterval(() => {
+    if (Date.now() - last < minutes * 60_000) return
+    console.error(stamp(), `No progress for ${minutes} minutes, giving up`)
+    process.exit(1)
+  }, 30_000).unref()
+  return () => (last = Date.now())
 }

@@ -47,7 +47,8 @@ export class Registry {
   /** Signs and sends. Returns the contract's answer and the transaction hash. */
   private async write<T>(method: string, args: object): Promise<{ result: T; hash: string }> {
     if (!this.signer) throw new Error('A signer is needed to write to the registry')
-    const tx = await this.client[method](args)
+    // Valid for a minute: a signal that lands later would no longer belong to its candle.
+    const tx = await this.client[method](args, { timeoutInSeconds: 60 })
     unwrap(tx.result)
     // Forced, because the SDK takes a call that only extends a lifetime for a read.
     const sent = await tx.signAndSend({ force: true })

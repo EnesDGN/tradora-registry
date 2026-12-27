@@ -82,10 +82,13 @@ export function NewPage() {
 
   const seal = async () => {
     const registry = await signedRegistry()
+    // Kept before sending: the record can exist even when the answer never arrives.
+    keepRules(hash, file!)
+    const known = (await registry.allRecords().catch(() => [])).find((r) => r.terms.rulesHash === hash)
+    if (known) return setDone(known.id)
     const { result } = await registry.register(registry.signer!.address, {
       rulesHash: hash, asset: market, costBps: +cost, ...stopRange(rules, []), maxHold: +hold * 86_400, endsAt: Math.floor(Date.now() / 1000) + +days * 86_400,
     })
-    keepRules(hash, file!)
     setDone(result)
   }
 

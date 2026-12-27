@@ -1,7 +1,7 @@
 /** Independent checks anyone can run against a record. Nothing here trusts Tradora or the trader. */
 import { TICK } from './config.ts'
 import { TIMEFRAMES, type Candle } from './market.ts'
-import { conditionSeries, entryAt, type Strategy } from './rules.ts'
+import { conditionSeries, entryAt, settle, type Strategy } from './rules.ts'
 import type { Position, Record, Score, Side, Trade } from './types.ts'
 
 /** Rounding in the contract is at most this far from exact arithmetic, per trade. */
@@ -58,18 +58,32 @@ export interface ReplayLine {
   tradeNo?: number
 }
 
+export interface Replay {
+  lines: ReplayLine[]
+  /** Trades from before the first public candle that can be judged. Nothing can be said about them, good or bad. */
+  unchecked: number
+}
+
 /** Time the engine has to send a signal after a candle closes, in seconds. */
-const GRACE = 600
+export const GRACE = 600
+/** Senders stop a minute earlier, because a transaction can take that long to land. */
+export const SEND_WITHIN = GRACE - 60
 
 /**
  * Runs the published rules again on public candles and compares them with the signals on the ledger.
  * This answers the question a hash alone cannot: did the trader follow the registered rules, or pick and choose?
  * Exits count as much as entries: closing losers by hand would make any strategy look good.
+ * Public candles do not reach back for ever. What is older than they are is left open, not held against the trader.
  */
-export function replay(strategy: Strategy, record: Record, trades: Trade[], live: Position | null, candles: Candle[]): ReplayLine[] {
+export function replay(strategy: Strategy, record: Record, trades: Trade[], live: Position | null, candles: Candle[]): Replay {
   if (strategy.market !== record.terms.asset) throw new Error(`The rules are for ${strategy.market}, the record is for ${record.terms.asset}`)
   const step = TIMEFRAMES[strategy.timeframe]
-  const signals = [...trades, ...(live ? [live] : [])].map((t) => ({ no: t.no, side: t.side, at: t.signalAt, stopBps: t.stopBps, targetBps: t.targetBps }))
+  const ready = settle(strategy.rules)
+  const first = candles[ready]?.time ?? Infinity
+  const from = first <= record.registeredAt ? record.registeredAt : first + step + GRACE
+  const all = [...trades, ...(live ? [live] : [])]
+  const judged = all.filter((t) => t.signalAt >= from)
+  const signals = judged.map((t) => ({ no: t.no, side: t.side, at: t.signalAt, stopBps: t.stopBps, targetBps: t.targetBps }))
   // An unverified trade is dated at its last price, but it blocked new entries until the oracle had forgotten it.
   const busy = trades.map((t) => [t.signalAt, t.exitAt + (t.reason === 'unverified' ? 86_400 : 0) + 2 * TICK + GRACE])
   if (live) busy.push([live.signalAt, Infinity])
@@ -80,14 +94,16 @@ export function replay(strategy: Strategy, record: Record, trades: Trade[], live
 
   candles.forEach((candle, i) => {
     const at = candle.time + step
-    if (!entry[i] || at < record.registeredAt || at + GRACE > until) return
+    if (!entry[i] || i < ready || at < record.registeredAt || at + GRACE > until) return
     const want = entryAt(strategy.rules, candles, i, record.terms)
     if (!want) return
     const sent = signals.find((s) => s.at >= at && s.at <= at + GRACE)
     if (sent && sent.side === want.side && close(sent.stopBps, want.stopBps) && close(sent.targetBps, want.targetBps)) {
+      // On five-minute candles one signal can follow two closes. It counts once.
+      if (used.has(sent.no)) return
       used.add(sent.no)
       lines.push({ at, side: want.side, signal: 'entry', verdict: 'matched', tradeNo: sent.no })
-    } else if (!sent && !busy.some(([from, to]) => at >= from && at < to)) {
+    } else if (!sent && at >= from && !busy.some(([from, to]) => at >= from && at < to)) {
       lines.push({ at, side: want.side, signal: 'entry', verdict: 'missing' })
     }
   })
@@ -103,9 +119,8 @@ export function replay(strategy: Strategy, record: Record, trades: Trade[], live
     else if (at + GRACE < (sent || end)) lines.push({ ...line, at, verdict: 'missing' })
     else if (sent) lines.push({ ...line, at: sent, verdict: 'extra' })
   }
-  for (const t of trades) checkExit(t, t.exitAt)
-  if (live) checkExit(live, until)
-  return lines.sort((a, b) => a.at - b.at)
+  for (const t of judged) checkExit(t, 'exitAt' in t ? t.exitAt : until)
+  return { lines: lines.sort((a, b) => a.at - b.at), unchecked: all.length - judged.length }
 }
 
 /** Stops based on ATR can differ by a hair when a data source revises a candle. */

@@ -66,7 +66,7 @@ test('replay finds signals that were skipped and signals that were made up', () 
     trade(),
     trade({ no: 2, side: 'short', signalAt: start + 21 * HOUR + 30, exitAt: start + 22 * HOUR }),
   ]
-  const lines = replay(strategy, record(), trades, null, candles)
+  const { lines } = replay(strategy, record(), trades, null, candles)
   assert.deepEqual(lines.map((l) => l.verdict), ['matched', 'missing', 'extra'])
   assert.equal(lines[1].at, start + 13 * HOUR)
 })
@@ -80,13 +80,52 @@ test('replay finds trades closed by hand and exits that were ignored', () => {
     return { time: start + i * HOUR, open: 100, high: 120, low: 80, close }
   })
   const exit = (rules: Strategy, more: Partial<Trade>) =>
-    replay(rules, record(), [trade(more)], null, candles).filter((l) => l.signal === 'exit').map((l) => l.verdict)
+    replay(rules, record(), [trade(more)], null, candles).lines.filter((l) => l.signal === 'exit').map((l) => l.verdict)
   assert.deepEqual(exit(withExit, { reason: 'signal', exitSignalAt: start + 10 * HOUR + 20, exitAt: start + 10 * HOUR + 600 }), ['matched'])
   assert.deepEqual(exit(withExit, { reason: 'signal', exitSignalAt: start + 7 * HOUR - 400, exitAt: start + 7 * HOUR }), ['extra'])
   assert.deepEqual(exit(withExit, { reason: 'signal', exitSignalAt: start + 14 * HOUR - 400, exitAt: start + 14 * HOUR }), ['missing'])
   assert.deepEqual(exit(withExit, { reason: 'stop', exitAt: start + 14 * HOUR }), ['missing'])
   assert.deepEqual(exit(withExit, { reason: 'stop', exitAt: start + 8 * HOUR }), [])
   assert.deepEqual(exit(strategy, { reason: 'signal', exitSignalAt: start + 7 * HOUR - 400, exitAt: start + 7 * HOUR }), ['extra'])
+})
+
+test('signals older than the public candles are left open, not held against the trader', () => {
+  const candles: Candle[] = Array.from({ length: 60 }, (_, i) => {
+    const close = [4, 30, 50].includes(i) ? 120 : 100
+    return { time: start + i * HOUR, open: 100, high: Math.max(100, close), low: 100, close }
+  })
+  // Two honest trades; the signal of candle 50 was skipped.
+  const trades = [trade(), trade({ no: 2, signalAt: start + 31 * HOUR + 30, exitAt: start + 33 * HOUR })]
+  const verdicts = (from: number) => {
+    const { lines, unchecked } = replay(strategy, record(), trades, null, candles.slice(from))
+    return [lines.map((l) => l.verdict), unchecked]
+  }
+  assert.deepEqual(verdicts(0), [['matched', 'matched', 'missing'], 0])
+  assert.deepEqual(verdicts(10), [['matched', 'missing'], 1])
+  assert.deepEqual(verdicts(40), [['missing'], 2])
+  assert.deepEqual(replay(strategy, record(), trades, null, []), { lines: [], unchecked: 2 })
+})
+
+test('one signal answers one candle only', () => {
+  const step = 300
+  const fast: Strategy = { ...strategy, timeframe: '5m' }
+  // Two closes in a row give a signal, the trader sends one after the second.
+  const candles: Candle[] = Array.from({ length: 40 }, (_, i) => ({ time: start + i * step, open: 100, high: 120, low: 100, close: i === 4 || i === 5 ? 120 : 100 }))
+  const { lines } = replay(fast, record(), [trade({ signalAt: start + 6 * step + 20 })], null, candles)
+  assert.deepEqual(lines.map((l) => l.verdict), ['matched'])
+})
+
+test('rules from a stranger are refused unless every part can be run', () => {
+  const text = (change: object, rules: object = {}) => JSON.stringify({ ...strategy, ...change, rules: { ...strategy.rules, ...rules } })
+  assert.deepEqual(readStrategy(text({})), strategy)
+  const bad = [
+    text({}, { side: 'words' }), text({ market: { toString: 1 } }), text({ timeframe: 'toString' }), text({ timeframe: '7m' }), text({ note: 'x' }),
+    text({}, { only_if: 'I feel like it' }), text({}, { stop_loss: { type: 'percent', value: 2, trailing: true } }), text({}, { stop_loss: { type: 'percent', value: '2' } }),
+    text({}, { entry_conditions: [{ ...strategy.rules.entry_conditions[0], timeframe: '4h' }] }), text({}, { entry_conditions: {} }), text({}, { entry_conditions: [null] }),
+    text({}, { entry_conditions: [{ left_operand: { type: 'INDICATOR', name: 'SMA', period: 700 }, operator: 'less_than', right_operand: { type: 'CONSTANT', value: 1 } }] }),
+    'null', '[]', '{}', '{"rules":null}', 'just words',
+  ]
+  for (const rules of bad) assert.throws(() => readStrategy(rules), /./, rules)
 })
 
 test('replay refuses rules written for another market', () => {

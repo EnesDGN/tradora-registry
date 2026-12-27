@@ -1,8 +1,8 @@
 import { Fragment, useState, type ReactNode } from 'react'
-import { checkArithmetic, replay, tradeResult, type ReplayLine } from '../../lib/check.ts'
+import { checkArithmetic, replay, SEND_WITHIN, tradeResult, type ReplayLine } from '../../lib/check.ts'
 import { MAX_TICKS, TESTNET, TICK } from '../../lib/config.ts'
 import { fetchCandles, TIMEFRAMES } from '../../lib/market.ts'
-import { conditionSeries, entryAt } from '../../lib/rules.ts'
+import { conditionSeries, entryAt, history, type Strategy } from '../../lib/rules.ts'
 import { parseRulesFile, readStrategy, rulesHash } from '../../lib/rulesfile.ts'
 import { averageRange, SMALL_SAMPLE } from '../../lib/stats.ts'
 import type { Position, Record, Side } from '../../lib/types.ts'
@@ -140,10 +140,12 @@ function Operator({ record, live, reload }: { record: Record; live: Position | n
     const file = keptRules(terms.rulesHash) ?? (await reader.rules(record.id))
     if (!file) return null
     const strategy = readStrategy(file.text)
-    const candles = await fetchCandles(strategy.market, strategy.timeframe, Date.now() / 1000 - 500 * TIMEFRAMES[strategy.timeframe])
+    const candles = await fetchCandles(strategy.market, strategy.timeframe, Date.now() / 1000 - history(strategy.rules) * TIMEFRAMES[strategy.timeframe])
     const last = candles.length - 1
     const met = (which: 'entry' | 'exit') => conditionSeries(strategy.rules, candles, which)[last]
-    return { side: strategy.rules.side, signal: entryAt(strategy.rules, candles, last, terms), entry: met('entry'), exit: met('exit') }
+    const age = Date.now() / 1000 - candles[last].time - TIMEFRAMES[strategy.timeframe]
+    const say = (which: 'entry' | 'exit') => (!met(which) ? 'no' : age < SEND_WITHIN ? 'yes' : 'late')
+    return { signal: entryAt(strategy.rules, candles, last, terms), entry: say('entry'), exit: say('exit') } as const
   }, [record.id], 60)
   const [stop, setStop] = useState(String(terms.minStopBps / 100))
   const [target, setTarget] = useState(String(terms.minStopBps / 50))
@@ -159,11 +161,11 @@ function Operator({ record, live, reload }: { record: Record; live: Position | n
       <p className="dim">{t.operatorHint}</p>
       {live ? (
         !live.exitSignalAt && (
-          <Action label={t.sendExit} quiet={!now.data?.exit} hint={now.data ? (now.data.exit ? t.ruleSays.exit : t.ruleSays.noExit) : undefined}
+          <Action label={t.sendExit} quiet={now.data?.exit !== 'yes'} hint={now.data ? t.ruleSays.exit[now.data.exit] : undefined}
             run={async () => { await (await signedRegistry()).close(record.id); reload() }} />
         )
       ) : signal ? (
-        <Action label={label[signal.side]} quiet={!now.data!.entry} hint={now.data!.entry ? t.ruleSays.entry : t.ruleSays.noEntry} run={send(signal.side, signal.stopBps, signal.targetBps)} />
+        <Action label={label[signal.side]} quiet={now.data!.entry !== 'yes'} hint={t.ruleSays.entry[now.data!.entry]} run={send(signal.side, signal.stopBps, signal.targetBps)} />
       ) : (
         <div className="form-row">
           <Field label={`${t.stopDistance} (%)`}><input inputMode="decimal" value={stop} onChange={(e) => setStop(e.target.value.replace(',', '.'))} /></Field>
@@ -179,9 +181,13 @@ function Operator({ record, live, reload }: { record: Record; live: Position | n
 interface CheckResult {
   math: string[]
   hash?: boolean
+  /** The published text cannot be run, so nobody can tell whether the signals followed it. */
+  unreadable?: boolean
   wrongMarket?: string
   /** Missing when the candles could not be read. */
   lines?: ReplayLine[]
+  /** Trades older than the public candles. */
+  unchecked?: number
 }
 
 async function runChecks({ record, trades, live }: RecordView): Promise<CheckResult> {
@@ -189,11 +195,16 @@ async function runChecks({ record, trades, live }: RecordView): Promise<CheckRes
   const rules = await reader.rules(record.id)
   if (!rules) return out
   out.hash = (await rulesHash(rules)) === record.terms.rulesHash
+  let strategy: Strategy
   try {
-    const strategy = readStrategy(rules.text)
-    if (strategy.market !== record.terms.asset) return { ...out, wrongMarket: strategy.market }
-    const from = record.registeredAt - 500 * TIMEFRAMES[strategy.timeframe]
-    out.lines = replay(strategy, record, trades, live, await fetchCandles(strategy.market, strategy.timeframe, from))
+    strategy = readStrategy(rules.text)
+  } catch {
+    return { ...out, unreadable: true }
+  }
+  if (strategy.market !== record.terms.asset) return { ...out, wrongMarket: strategy.market }
+  try {
+    const from = record.registeredAt - history(strategy.rules) * TIMEFRAMES[strategy.timeframe]
+    Object.assign(out, replay(strategy, record, trades, live, await fetchCandles(strategy.market, strategy.timeframe, from)))
   } catch (error) {
     console.error(error)
   }
@@ -208,10 +219,13 @@ function Verdict({ result, asset }: { result: CheckResult; asset: string }) {
   const bad = count(result, 'missing') + count(result, 'extra') + result.math.length
   if (result.hash === undefined) return <p className="verdict dim">{t.verdictPrivate}</p>
   if (!result.hash) return <p className="verdict neg">{t.verifyHash}: {t.verifyHashBad}</p>
+  if (result.unreadable) return <p className="verdict neg">{t.notReplayable}</p>
   if (result.wrongMarket) return <p className="verdict neg">{t.wrongMarket(result.wrongMarket, asset)}</p>
   if (bad) return <p className="verdict neg">{t.verdictBad(bad)}</p>
   const matched = count(result, 'matched')
-  return matched ? <p className="verdict pos">{t.verdictGood(matched)}</p> : null
+  const old = result.unchecked ? t.tooOld(result.unchecked) : ''
+  if (matched) return <p className="verdict pos">{t.verdictGood(matched)} {old && <span className="dim">{old}</span>}</p>
+  return old ? <p className="verdict dim">{old}</p> : null
 }
 
 function Checks({ view: { record, trades }, result }: { view: RecordView; result?: CheckResult }) {
@@ -228,10 +242,12 @@ function Checks({ view: { record, trades }, result }: { view: RecordView; result
         {result.hash === undefined ? <Check title={t.rulesPrivate} text={t.rulesPrivateText} /> : (
           <>
             <Check good={result.hash} title={t.verifyHash} text={result.hash ? t.verifyHashOk : t.verifyHashBad} />
-            {result.wrongMarket ? <Check good={false} title={t.verifyReplay} text={t.wrongMarket(result.wrongMarket, record.terms.asset)} />
+            {result.unreadable ? <Check good={false} title={t.verifyReplay} text={t.notReplayable} />
+              : result.wrongMarket ? <Check good={false} title={t.verifyReplay} text={t.wrongMarket(result.wrongMarket, record.terms.asset)} />
               : result.lines ? (
                 <Check good={good(!wrong.length, result.lines.length)} title={t.verifyReplay}
-                  text={result.lines.length ? t.replayResult(count(result, 'matched'), count(result, 'missing'), count(result, 'extra')) : t.replayNone}>
+                  text={result.lines.length ? t.replayResult(count(result, 'matched'), count(result, 'missing'), count(result, 'extra')) : result.unchecked ? t.tooOld(result.unchecked) : t.replayNone}>
+                  {result.lines.length > 0 && !!result.unchecked && <p>{t.tooOld(result.unchecked)}</p>}
                   {wrong.length > 0 && <ul className="plain">{wrong.slice(0, 12).map((l) => <li key={`${l.at}${l.signal}`}>{moment(l.at, lang)}: {t.replayWord[l.verdict as 'missing' | 'extra'][l.signal]}</li>)}</ul>}
                 </Check>
               ) : <Check title={t.verifyReplay} text={t.replayFailed} />}

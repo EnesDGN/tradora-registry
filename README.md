@@ -25,7 +25,8 @@ and the entry stays even when the result is bad. This project does that for trad
 4. **Advance.** `advance` walks through every oracle price since the entry, oldest first, and applies stop, target, exit
    signal and time limit. Anyone may call it, so a trader cannot hide a loss by staying silent.
 5. **Reveal.** When the owner publishes the rules, the contract accepts only the exact text behind the hash. From then
-   on anyone can replay the rules on public candles and see every signal that was skipped or made up.
+   on anyone can replay the rules on public candles and see which signals were skipped or made up. Public candles do not
+   last: about 17 days back for 5-minute candles, 208 days for 1-hour ones. Older signals are shown as unchecked.
 
 Results are kept in **R**: the profit or loss divided by the amount risked on the trade. Costs are always included and
 every rounding goes against the trader.

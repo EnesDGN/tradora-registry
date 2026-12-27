@@ -5,20 +5,19 @@
  */
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { SEND_WITHIN } from '../lib/check.ts'
 import { keep } from '../lib/keep.ts'
 import { fetchCandles, TIMEFRAMES } from '../lib/market.ts'
 import { parseRulesFile, readStrategy, rulesHash } from '../lib/rulesfile.ts'
-import { conditionSeries, entryAt } from '../lib/rules.ts'
-import { reason, registryFromEnv, retry, stamp } from './env.ts'
+import { conditionSeries, entryAt, history } from '../lib/rules.ts'
+import { reason, registryFromEnv, rounds, stamp, watchdog } from './env.ts'
 
 const [folder] = process.argv.slice(2).filter((a) => !a.startsWith('--'))
 if (!folder) throw new Error('Give the folder that holds the rules files')
 const registry = registryFromEnv('OPERATOR_SECRET')
 const watch = process.argv.includes('--watch')
-/** Candles read before the newest one, so that slow indicators settle. */
-const WARMUP = 500
-/** A signal is only sent this soon after its candle closed, in seconds. Late signals are dropped, not backdated. */
-const FRESH = 540
+/** Close of the newest candle each record was judged on. */
+const judged = new Map<number, number>()
 
 async function step(id: number, path: string) {
   const file = parseRulesFile(readFileSync(path, 'utf8'))
@@ -32,8 +31,12 @@ async function step(id: number, path: string) {
   const seconds = TIMEFRAMES[strategy.timeframe]
   const closedAt = now - (now % seconds)
   // Between two closes there is nothing to decide, so no candles are asked for.
-  if (now - closedAt > FRESH || closedAt < record.registeredAt) return
-  const candles = await fetchCandles(strategy.market, strategy.timeframe, now - WARMUP * seconds, now)
+  if (closedAt === judged.get(id) || closedAt < record.registeredAt) return
+  // A late signal is dropped, not backdated.
+  if (now - closedAt > SEND_WITHIN) return
+  const before = judged.get(id)
+  if (before && closedAt > before + seconds) console.error(stamp(), `record ${id}: nobody looked at the candles that closed after ${stamp(before)} and before ${stamp(closedAt)}`)
+  const candles = await fetchCandles(strategy.market, strategy.timeframe, now - history(strategy.rules) * seconds, now)
   const last = candles.length - 1
   if (last < 0 || candles[last].time + seconds !== closedAt) throw new Error('The candle that just closed is not out yet')
 
@@ -43,21 +46,22 @@ async function step(id: number, path: string) {
       const { hash } = await registry.close(id)
       console.log(stamp(), `record ${id}: exit signal`, hash)
     }
-    return
-  }
-  if (now < record.terms.endsAt && conditionSeries(strategy.rules, candles, 'entry')[last]) {
+  } else if (now < record.terms.endsAt && conditionSeries(strategy.rules, candles, 'entry')[last]) {
     const signal = entryAt(strategy.rules, candles, last, record.terms)
-    if (!signal) return console.log(stamp(), `record ${id}: signal skipped, its stop or target is outside the registered terms`)
-    const { result, hash } = await registry.open(id, signal.side, signal.stopBps, signal.targetBps)
-    console.log(stamp(), `record ${id}: ${signal.side} signal, trade ${result}, stop ${signal.stopBps} bps, target ${signal.targetBps} bps`, hash)
+    if (!signal) console.log(stamp(), `record ${id}: signal skipped, its stop or target is outside the registered terms`)
+    else {
+      const { result, hash } = await registry.open(id, signal.side, signal.stopBps, signal.targetBps)
+      console.log(stamp(), `record ${id}: ${signal.side} signal, trade ${result}, stop ${signal.stopBps} bps, target ${signal.targetBps} bps`, hash)
+    }
   }
+  judged.set(id, closedAt)
 }
 
+const progress = watchdog(20)
 do {
-  for (const name of readdirSync(folder).filter((n) => /^\d+\.json$/.test(n))) {
-    const id = Number(name.replace('.json', ''))
-    await retry(() => step(id, join(folder, name))).catch((error) => console.error(stamp(), `record ${id}: ${reason(error)}`))
-  }
+  const ids = readdirSync(folder).flatMap((name) => /^(\d+)\.json$/.exec(name)?.[1] ?? []).map(Number)
+  await rounds(ids, (id) => step(id, join(folder, `${id}.json`)), (id, error) => console.error(stamp(), `record ${id}: ${reason(error)}`))
+  progress()
   // Wakes up shortly after every five-minute mark: that is when candles and oracle prices change.
   if (watch) await new Promise((next) => setTimeout(next, 300_000 - (Date.now() % 300_000) + 20_000))
 } while (watch)

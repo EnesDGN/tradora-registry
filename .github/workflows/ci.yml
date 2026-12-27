@@ -33,7 +33,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal --target wasm32v1-none && rustup default stable
-      - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked
 
   publish:

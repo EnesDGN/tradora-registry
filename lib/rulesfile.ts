@@ -1,4 +1,5 @@
-import { unsupported, type Strategy } from './rules.ts'
+import { TIMEFRAMES } from './market.ts'
+import { unknownFields, unsupported, type Strategy } from './rules.ts'
 
 /** The file a trader keeps. Without it nobody, the trader included, can show which rules were registered. */
 export interface RulesFile {
@@ -26,9 +27,16 @@ export async function rulesHash(file: Pick<RulesFile, 'salt' | 'text'>): Promise
   return toHex(new Uint8Array(await crypto.subtle.digest('SHA-256', all)))
 }
 
+/** Reads a rules text that may come from a stranger. Refuses everything the replay could not run exactly as written. */
 export function readStrategy(text: string): Strategy {
   const strategy = JSON.parse(text) as Strategy
-  if (!strategy?.rules || !strategy.market || !strategy.timeframe) throw new Error('This is not a Tradora rules text')
+  if (typeof strategy?.rules !== 'object' || strategy.rules === null) throw new Error('This is not a Tradora rules text')
+  const problems = unknownFields(strategy, ['market', 'timeframe', 'candles', 'description', 'rules'])
+  if (typeof strategy.market !== 'string' || !strategy.market) problems.push('market')
+  if (typeof strategy.timeframe !== 'string' || !Object.hasOwn(TIMEFRAMES, strategy.timeframe)) problems.push('timeframe')
+  if (strategy.candles !== 'hyperliquid') problems.push('candles')
+  problems.push(...unsupported(strategy.rules))
+  if (problems.length) throw new Error(`Unsupported rules: ${problems.join('; ')}`)
   return strategy
 }
 

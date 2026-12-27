@@ -9,13 +9,14 @@ export interface Candle {
 
 export const TIMEFRAMES: { [name: string]: number } = { '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400, '1d': 86400 }
 
-/** Public candles from Hyperliquid, oldest first, finished candles only. */
+/** Public candles from Hyperliquid, oldest first, finished candles only. It keeps the newest 5000 of each timeframe. */
 export async function fetchCandles(market: string, timeframe: string, from: number, to = Date.now() / 1000): Promise<Candle[]> {
   const step = TIMEFRAMES[timeframe]
   if (!step) throw new Error(`Unknown timeframe ${timeframe}`)
   const response = await fetch('https://api.hyperliquid.xyz/info', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
+    signal: AbortSignal.timeout(20_000),
     body: JSON.stringify({
       type: 'candleSnapshot',
       req: { coin: market, interval: timeframe, startTime: Math.floor(from) * 1000, endTime: Math.floor(to) * 1000 },

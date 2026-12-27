@@ -6,6 +6,7 @@ import { checkArithmetic, replay } from '../lib/check.ts'
 import { TESTNET } from '../lib/config.ts'
 import { fetchCandles, TIMEFRAMES } from '../lib/market.ts'
 import { Registry } from '../lib/registry.ts'
+import { history } from '../lib/rules.ts'
 import { readStrategy, rulesHash } from '../lib/rulesfile.ts'
 import { signed, stamp } from './env.ts'
 
@@ -33,10 +34,10 @@ for (const record of records) {
     if ((await rulesHash(rules)) !== record.terms.rulesHash) problems.push('The published rules do not match the hash')
     try {
       const strategy = readStrategy(rules.text)
-      const warmup = 500 * TIMEFRAMES[strategy.timeframe]
-      const lines = replay(strategy, record, trades, live, await fetchCandles(strategy.market, strategy.timeframe, record.registeredAt - warmup))
+      const warmup = history(strategy.rules) * TIMEFRAMES[strategy.timeframe]
+      const { lines, unchecked } = replay(strategy, record, trades, live, await fetchCandles(strategy.market, strategy.timeframe, record.registeredAt - warmup))
       const count = (v: string) => lines.filter((l) => l.verdict === v).length
-      console.log(`   replay of the published rules: ${count('matched')} matched, ${count('missing')} missing, ${count('extra')} extra`)
+      console.log(`   replay of the published rules: ${count('matched')} matched, ${count('missing')} missing, ${count('extra')} extra${unchecked ? `, ${unchecked} trade(s) older than the public candles` : ''}`)
       for (const l of lines) if (l.verdict !== 'matched') console.log(`   DEVIATION ${l.verdict} ${l.signal} at ${stamp(l.at)}`)
     } catch (error) {
       console.log(`   replay not possible: ${(error as Error).message}`)

@@ -56,28 +56,45 @@ const OPERATORS: Operator[] = [
   'less_than', 'greater_than', 'less_than_or_equal', 'greater_than_or_equal', 'crosses_above', 'crosses_below',
 ]
 
+/** Longest period of an indicator. Longer ones need more candles than the public source keeps. */
+const MAX_PERIOD = 200
+
+/** Fields that are not known here. A trailing stop or a filter that is silently ignored would show a strategy that was never run. */
+export function unknownFields(value: unknown, known: string[]): string[] {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return []
+  return Object.keys(value).filter((key) => !known.includes(key)).map((key) => `field ${key}`)
+}
+
 /** Lists everything in the rules this module cannot run. Empty means it can run them all. */
 export function unsupported(rules: Rules): string[] {
-  const problems: string[] = []
+  const problems = unknownFields(rules, ['side', 'entry_logic', 'entry_conditions', 'exit_conditions', 'stop_loss', 'take_profit'])
+  problems.push(...unknownFields(rules.stop_loss, ['type', 'value']), ...unknownFields(rules.take_profit, ['type', 'value']))
+  if (!Array.isArray(rules.entry_conditions) || !Array.isArray(rules.exit_conditions ?? [])) return [...problems, 'conditions']
   if (rules.side !== 'long' && rules.side !== 'short') problems.push(`side ${rules.side}`)
   if (rules.entry_logic !== 'AND' && rules.entry_logic !== 'OR') problems.push(`entry_logic ${rules.entry_logic}`)
-  if (!rules.entry_conditions?.length) problems.push('no entry condition')
-  for (const c of [...(rules.entry_conditions ?? []), ...(rules.exit_conditions ?? [])]) {
-    if (!OPERATORS.includes(c.operator)) problems.push(`operator ${c.operator}`)
-    for (const o of [c.left_operand, c.right_operand]) if (!knownOperand(o)) problems.push(`operand ${JSON.stringify(o)}`)
+  if (!rules.entry_conditions.length) problems.push('no entry condition')
+  for (const c of [...rules.entry_conditions, ...(rules.exit_conditions ?? [])]) {
+    problems.push(...unknownFields(c, ['left_operand', 'operator', 'right_operand']))
+    if (!OPERATORS.includes(c?.operator)) problems.push(`operator ${c?.operator}`)
+    for (const o of [c?.left_operand, c?.right_operand]) if (!knownOperand(o)) problems.push(`operand ${JSON.stringify(o)}`)
   }
-  if (!['percent', 'atr'].includes(rules.stop_loss?.type) || !(rules.stop_loss.value > 0)) problems.push('stop_loss')
-  if (!['percent', 'rr_ratio'].includes(rules.take_profit?.type) || !(rules.take_profit.value > 0)) problems.push('take_profit')
+  if (!['percent', 'atr'].includes(rules.stop_loss?.type) || !positive(rules.stop_loss.value)) problems.push('stop_loss')
+  if (!['percent', 'rr_ratio'].includes(rules.take_profit?.type) || !positive(rules.take_profit.value)) problems.push('take_profit')
   return problems
 }
 
+const positive = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 0
+
 function knownOperand(o: Operand): boolean {
+  const has = o?.type === 'CONSTANT' ? ['type', 'value'] : o?.type === 'PRICE' ? ['type', 'field'] : ['type', 'name', 'period']
+  if (unknownFields(o, has).length) return false
   const period = (o as { period?: number })?.period
+  const goodPeriod = Number.isInteger(period) && period! > 0 && period! <= MAX_PERIOD
   switch (o?.type) {
     case 'INDICATOR':
-      return ['RSI', 'EMA', 'SMA'].includes(o.name) && Number.isInteger(period) && period! > 0
+      return ['RSI', 'EMA', 'SMA'].includes(o.name) && goodPeriod
     case 'STRUCTURE_SIGNAL':
-      return ['highest_high', 'lowest_low'].includes(o.name) && Number.isInteger(period) && period! > 0
+      return ['highest_high', 'lowest_low'].includes(o.name) && goodPeriod
     case 'PRICE':
       return ['open', 'high', 'low', 'close'].includes(o.field)
     case 'CONSTANT':
@@ -86,6 +103,24 @@ function knownOperand(o: Operand): boolean {
       return false
   }
 }
+
+/**
+ * Candles needed before the first one that can be judged. RSI, EMA and ATR remember every older candle a little: after
+ * this many, the part that is missing no longer matters.
+ */
+export function settle(rules: Rules): number {
+  const need = (o: Operand) => {
+    if (o.type === 'CONSTANT' || o.type === 'PRICE') return 0
+    return o.period * (o.name === 'RSI' ? 10 : o.name === 'EMA' ? 5 : 1)
+  }
+  const each = [...rules.entry_conditions, ...(rules.exit_conditions ?? [])].map(
+    (c) => Math.max(need(c.left_operand), need(c.right_operand)) + (c.operator.startsWith('crosses') ? 1 : 0),
+  )
+  return Math.max(rules.stop_loss.type === 'atr' ? 140 : 0, ...each)
+}
+
+/** Candles to fetch before the first one of interest. */
+export const history = (rules: Rules) => Math.max(500, settle(rules)) + 1
 
 /** For every candle: does the entry (or exit) condition hold at its close? Uses that candle and older ones only. */
 export function conditionSeries(rules: Rules, candles: Candle[], which: 'entry' | 'exit'): boolean[] {

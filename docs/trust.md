@@ -13,8 +13,8 @@
 - A stop is filled at the oracle price that crossed it, which can be worse than the stop. A target is filled at the
   target, never better.
 - Every trade pays the registered cost. Rounding always goes against the trader.
-- A trade that nobody checked in time costs twice the planned loss and is counted as unverified. The result does not
-  depend on who calls `advance`, or when.
+- A trade that nobody checked in time costs twice the planned loss and is counted as unverified. As long as prices are
+  checked within about 21 hours, the result does not depend on who calls `advance`, or when.
 - A test that is stopped before its end date stays on the owner's profile as stopped early.
 - The registry has no admin and no upgrade. Nobody, Tradora included, can edit or delete a record.
 
@@ -28,6 +28,11 @@
 
 ## Not solved
 
+- **Old candles.** The replay needs public candles, and the source keeps the newest 5000 of each timeframe: about 17 days
+  of 5-minute candles, 52 days of 15-minute ones, 208 days of 1-hour ones. Older signals are shown as unchecked, which also
+  protects a trader who waits long enough before publishing the rules. An open candle archive is the planned answer.
+- **Signals by hand.** A signal has to leave within ten minutes of the close of its candle. That is hard to do by hand for
+  weeks, so a record made by hand will often show gaps. The runner exists for that.
 - **Many addresses.** A trader can register the same idea from ten addresses and show the best one. The profile covers
   one address only. A link between an address and a verified Tradora account is the planned answer.
 - **Many records from one address.** They are all on the profile. A reader has to look at how many there are: the best of
@@ -49,4 +54,8 @@
   registry on a feed that rests at weekends would need another limit.
 - **Luck.** Under 30 trades the app says that the sample is too small. Above that it shows a range for the average result.
   Neither turns past results into a promise.
+- **Gaps in the oracle.** A trade is filled only when the price before it exists too. An asset that is quoted on every
+  other tick would never be filled.
+- **Old records.** Ledger storage is rented. A record that nobody touches for about 150 days is archived and has to be
+  restored before it can be read. This has not been tried yet.
 - **Test network.** Stellar resets the test network from time to time. Records on it do not last.

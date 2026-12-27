@@ -7,3 +7,8 @@ test_snapshots/
 !.env.example
 *.secret
 .local/
+# Sealed rules with their salts, and wallet keys
+/rules/
+*rules-*.json
+pending-*.json
+*wallet*.json
